@@ -1492,6 +1492,10 @@ def _undo_redo(redo):
     doc = App.ActiveDocument
     if doc is None:
         return
+    if not redo:
+        from incad.sketch_next import session as new_sketch
+        if new_sketch.undo_finish(doc):  # right after Finish Sketch: the sketch opens again as it was
+            return
     names = doc.RedoNames if redo else doc.UndoNames
     step = names[0] if names else None
     if step is not None:

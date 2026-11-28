@@ -6,6 +6,7 @@ arcs [centre, start, end] counterclockwise (a circle: [centre, rim, rim]), its e
 on the curve along the two half axes (an elliptical arc: an `ell_cut` tie [start, end, centre, a, b]), its splines
 [kind, points, closed]. What holds it is `relations` (per line) and `ties` (per point; dimensions are `dim_*` ties
 with name, formula and value). See prostocad/sketch.py (dump, load, _rels, _con_ties, _dim_make)."""
+import json
 import math
 
 from incad.core import log
@@ -324,6 +325,7 @@ def read(sk):
         t = dict(kind=kind, pts=list(pts_), ref=value, mark=None, off=0.0, far=None, along=None, name=name or None,
                  expr=expr, neg=False, axis=None, base=None, first=None)
         t.update(extra)
+        t["_label"] = (c.Type, getattr(c, "LabelDistance", 0.0))  # (Sketcher's own place; taken off in _place)
         if not c.Driving:
             t["driven"] = True
         ties.append(t)
@@ -599,6 +601,9 @@ def read(sk):
                 c2, d = line_of(c.Second)
                 v = math.atan2(xy[d][1] - xy[c2][1], xy[d][0] - xy[c2][0]) - math.atan2(xy[b][1] - xy[a][1], xy[b][0] - xy[a][0])
                 v = math.atan2(math.sin(v), math.cos(v))
+                if abs(v) > math.pi / 2 + 1e-9:  # shown from the other end of the second line: 35.25°, not -144.75°
+                    c2, d = d, c2  # (the user, 2026-11-28); written back turned again (write: line_at_dir)
+                    v = math.atan2(math.sin(v - math.pi), math.cos(v - math.pi))
                 dim("dim_ang", [a, b, c2, d], v, c, i, lines=(a, b, c2, d), turn=0)
             elif k1 == "line" and c.Second == -2000:  # a line against the X axis
                 a, b = line_of(c.First)
@@ -610,6 +615,7 @@ def read(sk):
         rep.con(t, MISSING, t)
 
     ties += _stored_ties(sk, xy, rep, P)
+    _place(ties, xy, json.loads(getattr(sk, STORE, "") or "{}").get("places", {}))
     data = dict(version=1, units="mm", plane="xy", name=sk.Label, pts=xy, lines=lines, arcs=arcs, ells=ells,
                 constr=constr, arc_constr=arc_constr, ell_constr=ell_constr, relations=[], ties=ties, params=[],
                 dim_next=0, centre=(0.0, 0.0), scale=4.0, spls=spls, spl_constr=spl_constr, spl_comb=[],
@@ -704,6 +710,48 @@ STORE = "InCadSketchNext"  # on the sketch: the new sketch's ties that Sketcher 
 EPS = 1e-9
 
 
+def _place(ties, xy, places):
+    """Where each dimension stands (off, far, along, as the new sketch places it): as it was put (kept beside the
+    sketch by name), else Sketcher's own label distance (a length from the old program's sketches), else a little
+    off its lines, away from the middle of the sketch, never on them (the user, 2026-11-28: all of them stood on the
+    lines)."""
+    if xy:
+        xs, ys = [p[0] for p in xy], [p[1] for p in xy]
+        cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+        gap = max(2.0, 0.08 * math.hypot(max(xs) - min(xs), max(ys) - min(ys)))
+    else:
+        cx = cy = 0.0
+        gap = 2.0
+    side = lambda v: 1.0 if v >= 0 else -1.0
+    for t in ties:
+        label = t.pop("_label", None)
+        if not t["kind"].startswith("dim_"):
+            continue
+        got = places.get(t.get("name") or "")
+        if got:
+            t["off"], t["far"], t["along"] = got
+            continue
+        kind, p = t["kind"], t["pts"]
+        if kind == "dim_len" and label and label[0] == "Distance" and abs(label[1]) > 1e-9:
+            t["off"] = label[1]
+            continue
+        try:
+            if kind == "dim_len":
+                (ax, ay), (bx, by) = xy[p[0]], xy[p[1]]
+                n = math.hypot(bx - ax, by - ay) or 1.0
+                nx, ny = -(by - ay) / n, (bx - ax) / n
+                t["off"] = gap * side(((ax + bx) / 2 - cx) * nx + ((ay + by) / 2 - cy) * ny)
+            elif kind in ("dim_dx", "dim_x"):
+                t["off"] = gap * side(xy[p[0]][1] - cy)
+            elif kind in ("dim_dy", "dim_y"):
+                t["off"] = gap * side(xy[p[0]][0] - cx)
+            elif kind == "dim_ang":
+                ln = lambda a, b: math.hypot(xy[b][0] - xy[a][0], xy[b][1] - xy[a][1])
+                t["off"] = 0.5 * min(ln(p[0], p[1]), ln(p[2], p[3]))
+        except (IndexError, TypeError):
+            pass
+
+
 def _same(a, b):
     """Nothing to write: the new sketch ends as it was read (points within 1e-9 mm, the same shapes and ties)."""
     if len(a["pts"]) != len(b["pts"]) or any(abs(x[0] - y[0]) > EPS or abs(x[1] - y[1]) > EPS
@@ -717,8 +765,10 @@ def _same(a, b):
         return False
     if a.get("shape_ids") != b.get("shape_ids") or list(a.get("relations", [])) != list(b.get("relations", [])):
         return False
+    r6 = lambda v: round(v, 6) if isinstance(v, (int, float)) else v
     key = lambda t: (t["kind"], list(t["pts"]), repr(t.get("ref")) if not t["kind"].startswith("dim_") else round(t["ref"], 9),
-                     t.get("name"), t.get("expr"), bool(t.get("driven")))
+                     t.get("name"), t.get("expr"), bool(t.get("driven")),
+                     (r6(t.get("off")), r6(t.get("far")), r6(t.get("along"))) if t["kind"].startswith("dim_") else None)
     return sorted(map(key, a["ties"]), key=repr) == sorted(map(key, b["ties"]), key=repr)
 
 
@@ -899,6 +949,48 @@ def _drop_redundant(sk, tie_of, done):
     return gone
 
 
+def _sound(sk):
+    """Sketcher solves the sketch and finds nothing in it redundant, conflicting or malformed."""
+    sk.solve()
+    r = sk.solve()  # (from the first one's exact places)
+    return r == 0 and not (list(sk.RedundantConstraints) or list(sk.ConflictingConstraints)
+                           or list(sk.MalformedConstraints))
+
+
+def _named(sk, i):
+    """Constraint i as the message names it: 'd3 (Distance 30 mm)', 'Parallel'."""
+    c = sk.Constraints[i]
+    what = c.Type
+    if c.Type in ("Distance", "DistanceX", "DistanceY", "Radius", "Diameter"):
+        what += " %s" % sketches_format(sk, i)
+    elif c.Type == "Angle":
+        what += " %s°" % ("%.6g" % math.degrees(c.Value))
+    return "%s (%s)" % (c.Name, what) if c.Name else what
+
+
+def sketches_format(sk, i):
+    try:
+        from incad.core import document
+        return document._format(sk.getDatum(i))
+    except Exception:
+        return "%.6g mm" % sk.Constraints[i].Value
+
+
+def _hold(sk, start):
+    """The constraints this write added (index start on) that Sketcher cannot hold — redundant, conflicting, or the
+    sketch does not solve with them — are taken off, the ones Sketcher names first, else the last written first,
+    until the sketch solves; the lines stay where they were drawn (Finish Sketch lost the whole sketch: the user).
+    Returns what was taken off, as the message names it."""
+    gone = []
+    while not _sound(sk) and sk.ConstraintCount > start:
+        named = [i - 1 for i in list(sk.ConflictingConstraints) + list(sk.RedundantConstraints)
+                 + list(sk.MalformedConstraints) if i - 1 >= start]
+        i = max(named) if named else sk.ConstraintCount - 1
+        gone.append(_named(sk, i))
+        sk.delConstraint(i)
+    return gone
+
+
 def write(sk, data, force=False):
     """The sketch brought to `data` (the new sketch's dump): kept shapes (by their FreeCAD geometry id, data
     "shape_ids") change in place and keep their id; shapes gone are deleted; shapes drawn are added at the end; the
@@ -1048,12 +1140,14 @@ def write(sk, data, force=False):
     # 3. the vertices of each point (Sketcher's (geo, pos)), and the shapes by their points
     verts = {}
     line_at, arc_at, ell_at = {}, {}, {}
+    line_at_dir = {}  # (a, b) -> True when the line runs a to b in Sketcher
     for n, (kind, shape, _c, _g) in enumerate(shapes):
         g = slot[n]
         if kind == "line":
             verts.setdefault(shape[0], []).append((g, POS_START))
             verts.setdefault(shape[1], []).append((g, POS_END))
             line_at[(shape[0], shape[1])] = line_at[(shape[1], shape[0])] = g
+            line_at_dir[(shape[0], shape[1])], line_at_dir[(shape[1], shape[0])] = True, False
         elif kind == "arc":
             verts.setdefault(shape[0], []).append((g, POS_MID))
             if shape[1] != shape[2]:
@@ -1262,7 +1356,12 @@ def write(sk, data, force=False):
             return C("Radius" if kind == "dim_r" else "Diameter", g, v) if g is not None else None
         if kind == "dim_ang":
             g1, g2 = L(p[0], p[1]), L(p[2], p[3])
-            return C("Angle", g1, g2, v) if g1 is not None and g2 is not None else None
+            if g1 is None or g2 is None:
+                return None
+            # Sketcher measures from each line's start to its end; a line written end to start turns by 180°
+            # (Finish Sketch took off 39°: the user, 2026-11-28)
+            v += math.pi * ((line_at_dir.get((p[0], p[1])) is False) + (line_at_dir.get((p[2], p[3])) is False))
+            return C("Angle", g1, g2, math.atan2(math.sin(v), math.cos(v)))
         if kind == "dim_angx" and t.get("first") == "axis" and not t.get("base"):
             g = L(p[0], p[1])
             return C("Angle", g, v) if g is not None else None
@@ -1333,6 +1432,7 @@ def write(sk, data, force=False):
     out = [out[n] for n in order]
     done["constraints"] = len(out)
     first = sk.ConstraintCount
+    written_from = first  # what this write added starts here (taken off again if Sketcher cannot hold it)
     sk.addConstraint(out[:len(out) - len(dims)]) if len(out) > len(dims) else None
     kept_only += _drop_redundant(sk, {first + n: t for n, t in whose}, done)
     if dims:  # (they come after what is left)
@@ -1359,6 +1459,18 @@ def write(sk, data, force=False):
             sk.setExpression(path, model.to_expression(doc, model.with_units(t["expr"], word)))
         else:
             sk.setExpression(path, None)
+    done["taken_off"] = _hold(sk, written_from)
+    places = {t["name"]: [t.get("off"), t.get("far"), t.get("along")] for _n, t in named
+              if t.get("name") and t.get("off") is not None}
+    at = {c.Name: i for i, c in enumerate(sk.Constraints) if c.Name}
+    for _n, t in named:  # FreeCAD's own place of a length, for the add-on in FreeCAD
+        i = at.get(t.get("name"))
+        if i is None or t["kind"] != "dim_len" or t.get("off") is None or sk.Constraints[i].Type != "Distance":
+            continue
+        try:
+            sk.setLabelDistance(i, t["off"] * (-1.0 if line_at_dir.get((t["pts"][0], t["pts"][1])) is False else 1.0))
+        except Exception:
+            pass
 
     # 4. what Sketcher has no constraint for: kept beside the sketch, by its points' vertices and places
     def vertex_ref(k):
@@ -1367,11 +1479,12 @@ def write(sk, data, force=False):
     keep = [dict({k: x for k, x in t.items() if k != "n"}, xy=[list(pts[k]) for k in t["pts"]],
                  at=[vertex_ref(k) for k in t["pts"]]) for t in kept_only]
     mid_ids = [sk.getGeometryId(slot[n]) for n, sh in enumerate(shapes) if sh[0] == "point" and n >= len(shapes) - len(middles)]
-    if keep or mid_ids or STORE in sk.PropertiesList:
+    if keep or mid_ids or places or STORE in sk.PropertiesList:
         if STORE not in sk.PropertiesList:
             sk.addProperty("App::PropertyString", STORE, "InCad", "The new sketch's ties Sketcher has no constraint for")
-        setattr(sk, STORE, json.dumps(dict(dict(version=1, ties=keep), **({"mids": mid_ids} if mid_ids else {})))
-                if keep or mid_ids else "")
+        setattr(sk, STORE, json.dumps(dict(dict(version=1, ties=keep), **({"mids": mid_ids} if mid_ids else {}),
+                                           **({"places": places} if places else {})))
+                if keep or mid_ids or places else "")
     done["kept_only"] = len(keep)
 
     # 5. the texts: Text objects beside the sketch, on its box's lines or its curve (by their geometry ids)

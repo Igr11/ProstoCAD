@@ -5,6 +5,13 @@ This build: VERSION
 Newest build first. The build name is the name of the zip file.
 
 
+0.18.2
+----
+- Finish Sketch no longer leaves the sketch empty. A dimension or a constraint the sketch could not hold (one it has already, or one against the others) made the whole sketch go back to how it was opened; now only that one is taken off, the rest of the sketch is kept, and a red message names what was taken off.
+- An angle between two lines is kept on Finish Sketch whichever way the lines were drawn; before, it could turn a line over or be taken off.
+- Dimensions stay where they were put: before, every dimension stood on its line when the sketch was opened again. Sketches saved without their dimensions' places show them a little off their lines.
+- Undo right after Finish Sketch opens the sketch again as it was finished; the next Undo takes back its last dimension or line. Undo no longer empties the sketch. Cancel or Redo in it puts the Finish back. An angle between two lines is shown as the smaller one (35.25°, not -144.75°).
+
 0.18.1
 ----
 - Shell on a part built on an imported one (a STEP): only what was built in ProstoCAD is hollowed, the import stays solid as it came; the wall stands on the import and grows into one with it, inside and outside. A Loft on an imported gear took 20 minutes and failed; now it takes seconds. The part is fully checked once, not twice, and Esc stops a Shell. Shells made in earlier versions are made as they were. In the Shell window a new wall is computed in the background: the window does not stand still, "Computing…" shows meanwhile, a new value stops the one computing, Esc stops it and leaves the window open, and OK waits for the wall.

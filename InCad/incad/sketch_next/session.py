@@ -108,6 +108,66 @@ def open_sketch(sk, on_change=None, fresh=False):
     return _CURRENT
 
 
+_FINISHED = {}  # (document, sketch) -> the editor as it was at its last Finish (its drawing and its own steps)
+
+
+def undo_finish(doc):
+    """Undo right after Finish Sketch (the user, 2026-11-28): the Finish is taken back and the sketch opens again as
+    it was, with its own steps, so the next Undo takes back its last dimension or line. False when the step on top
+    is not such a Finish (another program run, a step done since): Undo goes on as before."""
+    if _CURRENT is not None or doc is None or doc.UndoNames[:1] != ["Edit Sketch"]:
+        return False
+    key = next((k for k, v in _FINISHED.items() if k[0] == doc.Name and v["undo_len"] == len(doc.UndoNames)), None)
+    if key is None:
+        return False
+    saved = _FINISHED.pop(key)
+    sk = doc.getObject(key[1])
+    from incad.ui import shell as shells
+    inst = shells.instance()
+    if sk is None or inst is None:
+        return False
+    from incad.core import settle
+    import FreeCADGui as Gui
+    Gui.Selection.clearSelection()
+    settle.take_back(doc, doc.undo)
+    try:
+        inst.sketches.edit(sk, fresh=saved["fresh"])
+        cur = _CURRENT
+        if cur is None:
+            raise RuntimeError("the sketch did not open")
+        lay = cur.layer
+        st = saved["state"]  # a copy: the editor's Undo takes from its lists, the saved Finish stays whole (Cancel)
+        lay._restore(dict({k: (list(v) if isinstance(v, list) else v) for k, v in st.items()},
+                          pts=[QtCore.QPointF(p) for p in st["pts"]], ties=[dict(t, pts=list(t["pts"])) for t in st["ties"]],
+                          params=[dict(q) for q in st["params"]], images=[dict(d) for d in st["images"]],
+                          shape_ids={k: list(v) for k, v in st.get("shape_ids", {}).items()}))
+        lay.redo_steps = list(saved["redo"])
+        lay.dim_next = saved["dim_next"]
+        cur.reopened = saved
+        cur._reopened_drawn = cur._drawn()  # (Redo with nothing done since: the Finish back)
+        lay.changed.emit()
+        lay._refresh()
+    except Exception:
+        log.logger().exception("new sketch: opened again by Undo")
+    return True
+
+
+def _save_failed(data):
+    """The drawing of a sketch that could not be written, kept beside the log (to find out why); its path, or None."""
+    import os
+    import time
+    from incad import host
+    try:
+        path = os.path.join(os.path.dirname(host.log_path()), "%s-sketch-%s.json" % (
+            host.app_name(), time.strftime("%Y-%m-%d-%H%M%S")))
+        with open(path, "w") as f:
+            json.dump(data, f, default=str)
+        return path
+    except Exception:
+        log.logger().exception("new sketch: the drawing not saved")
+        return None
+
+
 def _sketch_view_class():
     from prostocad import feature_window  # noqa: F401 (first: it and sketch import each other)
     from prostocad import sketch as nsk
@@ -762,9 +822,12 @@ class Session(Windows, Menu, Project):
             return self._turn_to(self._facing())
         if cmd == "edit.undo":
             if self.fresh and self._unchanged() and not v.tool:  # a new sketch back as it was made: Undo takes the
-                return self.cancel()  # sketch away too, as the old program's Undo takes back its "New Sketch"
+                return self.cancel(taken_away=True)  # sketch away too, as the old program's Undo takes back its "New Sketch"
             return v.undo()
         if cmd == "edit.redo":
+            if getattr(self, "reopened", False) and not v.redo_steps and not v.tool \
+                    and self._drawn() == getattr(self, "_reopened_drawn", None):
+                return self.cancel()  # opened by Undo after Finish, nothing done since: Redo puts the Finish back
             return v.redo()
         if cmd == "edit.delete":
             return v.delete_chosen() if v.can_delete() else None
@@ -891,18 +954,24 @@ class Session(Windows, Menu, Project):
         except Exception:
             pass
 
-    def cancel(self):
+    def cancel(self, taken_away=False):
         """Cancel Sketch: nothing kept. The layer goes as on Finish without writing; what the document took while the
         sketch was open is taken back; a sketch made for this opening goes too (its "New Sketch" undone: Redo brings
-        it back)."""
+        it back). A sketch opened again by Undo after its Finish: Cancel puts that Finish back (nothing done since
+        it opened); taken_away (Undo past its first step): it is not put back, a new sketch goes."""
         doc = self.sk.Document
         fresh = self.fresh
+        reopened = getattr(self, "reopened", False)
         from incad.core import settle
         r = self.finish(write=False, compute=False)
         try:
             for _ in range(max(0, len(doc.UndoNames) - self._undo_at_open)):
                 settle.take_back(doc, doc.undo, self._quiet.failed)
-            if fresh and doc.UndoNames[:1] == ["New Sketch"]:
+            if reopened and not taken_away:
+                if doc.RedoNames[:1] == ["Edit Sketch"]:
+                    settle.take_back(doc, doc.redo, self._quiet.failed)
+                    _FINISHED[(doc.Name, self.sk.Name)] = reopened
+            elif fresh and doc.UndoNames[:1] == ["New Sketch"]:
                 import FreeCADGui as Gui
                 Gui.Selection.clearSelection()
                 settle.take_back(doc, doc.undo, self._quiet.failed)
@@ -934,8 +1003,22 @@ class Session(Windows, Menu, Project):
             r = safe.SafeResult(True)
         else:
             r = safe.run_safely("Edit Sketch", lambda: convert.write(self.sk, data), doc)
+        _FINISHED.pop((doc.Name, self.sk.Name), None)
+        if not unchanged and r.ok and isinstance(r.value, dict) and r.value.get("changed") \
+                and doc.UndoNames[:1] == ["Edit Sketch"]:
+            try:  # Undo right after: the sketch opens again as it was here, its own steps with it
+                _FINISHED[(doc.Name, self.sk.Name)] = dict(state=lay._state(), redo=list(lay.redo_steps),
+                                                          dim_next=lay.dim_next, fresh=self.fresh,
+                                                          undo_len=len(doc.UndoNames))
+            except Exception:
+                log.logger().exception("new sketch: kept for Undo")
         if not r.ok:
-            log.report("error", "The sketch could not be written: %s" % r.error)
+            saved = _save_failed(data)
+            log.report("error", "The sketch could not be written: %s%s" % (
+                r.error, " (its drawing is saved in %s)" % saved if saved else ""))
+        elif isinstance(r.value, dict) and r.value.get("taken_off"):
+            gone = r.value["taken_off"]
+            log.report("warning", "Finish Sketch took off what the sketch could not hold: %s" % ", ".join(gone))
         self.timer.stop()
         self._unwatch_camera()
         if getattr(self, "_frame", None) is not None:

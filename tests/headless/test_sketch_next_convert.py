@@ -98,6 +98,113 @@ class SketchNextConvertTest(unittest.TestCase):
         from incad.core import model  # FreeCAD may write the path shorter (".Constraints.d1"): the same formula
         self.assertEqual([(p, model.to_display(self.doc, e)) for p, e in self.state()[2]], [(".Constraints.d4", "d1 / 2")])
 
+    def _one_more_width(self, value):
+        """The new sketch's data with a second width (the bottom line's length again, at `value`), written through
+        Finish Sketch's own step: the sketch is written, solves, the lines stay, and the second width is named."""
+        from incad.core import safe
+        data, _rep = convert.read(self.sk)
+        d0 = next(t for t in data["ties"] if t.get("name") == "d0")
+        top = dict(d0, name=None, expr=None, ref=value,
+                   pts=[k for k, (x, y) in enumerate(data["pts"]) if abs(y - 20) < 1e-9][:2])
+        data["ties"].append(top)
+        r = safe.run_safely("Edit Sketch", lambda: convert.write(self.sk, data), self.doc)
+        self.assertTrue(r.ok, r.error)
+        sound(self, self.sk, "after Finish")
+        self.assertEqual(self.sk.GeometryCount, 5)
+        self.assertAlmostEqual(self.sk.getDatum("d0").Value, 40.0, places=6)
+        self.assertTrue(self.fillet.isValid() and self.fillet.Shape.isValid(), self.fillet.State)
+        return r.value["taken_off"]
+
+    def test_a_width_the_sketch_has_already_is_taken_off(self):
+        """A dimension the sketch fixes already (Finish Sketch lost the whole sketch: the user, 2026-11-28)."""
+        self.assertEqual(self._one_more_width(40.0), ["Distance 40 mm"])
+
+    def test_a_width_against_the_sketch_is_taken_off(self):
+        """A dimension against the others: Sketcher calls it conflicting."""
+        self.assertEqual(self._one_more_width(41.0), ["Distance 41 mm"])
+
+    def test_an_angle_on_a_line_drawn_the_other_way(self):
+        """An angle between two lines, one of them drawn end to start in Sketcher: written as it stands, nothing taken
+        off, the lines keep their places (Finish Sketch took off 39°: the user, 2026-11-28)."""
+        from incad.core import safe
+        sk = self.body.newObject("Sketcher::SketchObject", "Ang")
+        sk.AttachmentSupport = [(self.body.Origin.OriginFeatures[3], "")]
+        sk.MapMode = "FlatFace"
+        sk.addGeometry([Part.LineSegment(V(0, 20, 0), V(40, 20, 0)), Part.LineSegment(V(20, 4, 0), V(0, 20, 0))])
+        sk.addConstraint([Sketcher.Constraint("Coincident", 0, 1, 1, 2), Sketcher.Constraint("Horizontal", 0)])
+        self.doc.recompute()
+        for turn in (False, True):
+            data, _rep = convert.read(sk)
+            P = lambda x, y: min(range(len(data["pts"])), key=lambda i: (data["pts"][i][0] - x) ** 2 + (data["pts"][i][1] - y) ** 2)
+            a, b, c, d = (P(0, 20), P(40, 20), P(0, 20), P(20, 4)) if not turn else (P(0, 20), P(20, 4), P(40, 20), P(0, 20))
+            xy = data["pts"]
+            v = math.atan2(xy[d][1] - xy[c][1], xy[d][0] - xy[c][0]) - math.atan2(xy[b][1] - xy[a][1], xy[b][0] - xy[a][0])
+            v = math.atan2(math.sin(v), math.cos(v))
+            data["ties"].append(dict(kind="dim_ang", pts=[a, b, c, d], ref=v, mark=None, off=0.0, far=None, along=None, name=None,
+                                      expr=None, neg=False, axis=None, base=None, first=None, lines=(a, b, c, d), turn=0))
+            r = safe.run_safely("Edit Sketch", lambda: convert.write(sk, data), self.doc)
+            self.assertTrue(r.ok, r.error)
+            self.assertEqual(r.value["taken_off"], [], turn)
+            sound(self, sk, "angle %s" % turn)
+            self.assertEqual(sk.GeometryCount, 2)
+            self.assertAlmostEqual(sk.Geometry[1].StartPoint.y, 4.0, places=6)
+            sk.delConstraint(sk.ConstraintCount - 1)
+            self.doc.recompute()
+
+    def test_an_angle_over_90_is_read_from_the_other_end(self):
+        """Sketcher's -144.75° between two lines is shown as 35.25° (from the other end of the second line); written
+        back unchanged, the lines stay (the user, 2026-11-28)."""
+        sk = self.body.newObject("Sketcher::SketchObject", "Ang2")
+        sk.AttachmentSupport = [(self.body.Origin.OriginFeatures[3], "")]
+        sk.MapMode = "FlatFace"
+        sk.addGeometry([Part.LineSegment(V(-10, 8, 0), V(16, 8, 0)), Part.LineSegment(V(4, -1.6, 0), V(-10, 8, 0))])
+        sk.addConstraint([Sketcher.Constraint("Coincident", 1, 2, 0, 1), Sketcher.Constraint("Horizontal", 0)])
+        sk.addConstraint(Sketcher.Constraint("Angle", 1, 0, math.radians(-144.75)))
+        self.doc.recompute()
+        sound(self, sk)
+        data, _rep = convert.read(sk)
+        ang = next(t for t in data["ties"] if t["kind"] == "dim_ang")
+        self.assertAlmostEqual(math.degrees(ang["ref"]) % 360, 35.25, places=6)
+        before = [(g.StartPoint, g.EndPoint) for g in sk.Geometry]
+        convert.write(sk, data, force=True)
+        self.doc.recompute()
+        sound(self, sk)
+        self.assertAlmostEqual(math.degrees(sk.Constraints[-1].Value if sk.Constraints[-1].Type == "Angle" else
+                               next(c.Value for c in sk.Constraints if c.Type == "Angle")), -144.75, places=6)
+        for (a, b), g in zip(before, sk.Geometry):
+            self.assertLess((g.StartPoint - a).Length + (g.EndPoint - b).Length, 1e-6)
+
+    def test_dimensions_stay_where_they_were_put(self):
+        """A dimension's place in the new sketch (off its line, along it) is kept: written, read back the same (the
+        user, 2026-11-28: every dimension stood on its line after Edit Sketch)."""
+        data, _rep = convert.read(self.sk)
+        put = {}
+        for k, t in enumerate(x for x in data["ties"] if x["kind"].startswith("dim_")):
+            t["off"], t["along"] = 3.0 + k, 0.5 * k
+            if t["kind"] in ("dim_r", "dim_d"):
+                t["far"] = 6.0
+            put[t["name"]] = (t["off"], t.get("far"), t["along"])
+        self.assertTrue(convert.write(self.sk, data)["changed"], "a dimension moved is a change")
+        self.doc.recompute()
+        again, _rep = convert.read(self.sk)
+        got = {t["name"]: (t["off"], t.get("far"), t["along"]) for t in again["ties"] if t["kind"].startswith("dim_")}
+        self.assertEqual(got, put)
+        self.assertFalse(convert.write(self.sk, again)["changed"])
+        d0 = next(i for i, c in enumerate(self.sk.Constraints) if c.Name == "d0")
+        self.assertAlmostEqual(abs(self.sk.Constraints[d0].LabelDistance), put["d0"][0], places=6)
+
+    def test_dimensions_with_no_place_stand_off_their_lines(self):
+        """A sketch written before the places were kept: its lengths and its angle are read a little off their lines,
+        away from the middle of the sketch; Sketcher's own label distance where it has one."""
+        data, _rep = convert.read(self.sk)
+        dims = {t["name"]: t for t in data["ties"] if t["kind"].startswith("dim_")}
+        self.assertGreater(abs(dims["d0"]["off"]), 1.0)
+        self.assertGreater(abs(dims["d1"]["off"]), 1.0)
+        d1 = next(i for i, c in enumerate(self.sk.Constraints) if c.Name == "d1")
+        self.sk.setLabelDistance(d1, 7.5)
+        data, _rep = convert.read(self.sk)
+        self.assertAlmostEqual(next(t["off"] for t in data["ties"] if t.get("name") == "d1"), 7.5, places=6)
+
     def test_axes_and_origin_ties(self):
         """The new sketch's constraints with the X / Y axes and the origin (2026-11-24, from the new program): a line on
         the X axis, a circle's centre in the origin, a circle touching the X axis, a line square to it: written as
@@ -201,14 +308,16 @@ class ButtonsTest(unittest.TestCase):
         finally:
             App.closeDocument(self.doc.Name)
 
-    def test_a_dimension_too_many_is_not_taken_out(self):
+    def test_a_dimension_too_many_is_taken_out(self):
+        """A dimension the sketch fixes already: taken off, the sketch solves (it was kept, and the sketch did not
+        solve: Finish Sketch then lost the whole sketch, the user 2026-11-28)."""
         data = self.case("control: rect")
         e = lambda a, b: dict(kind="dim_len", pts=[a, b], ref=abs(data["pts"][a][0] - data["pts"][b][0]), mark=None, off=0.0, name="d%d" % a)
         data["ties"] += [e(0, 1), e(2, 3)]
         sk = self.make(data)
         try:
-            self.assertEqual(sorted(c.Name for c in sk.Constraints if c.Type == "Distance"), ["d0", "d2"])
-            self.assertNotEqual(sk.getStatusString(), "Valid")
+            self.assertEqual(sorted(c.Name for c in sk.Constraints if c.Type == "Distance"), ["d0"])
+            self.assertEqual(sk.getStatusString(), "Valid")
         finally:
             App.closeDocument(self.doc.Name)
 
