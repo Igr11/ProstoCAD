@@ -1002,7 +1002,8 @@ class Session(Windows, Menu, Project):
         if unchanged:  # Cancel, or nothing changed: no step of its own in the history
             r = safe.SafeResult(True)
         else:
-            r = safe.run_safely("Edit Sketch", lambda: convert.write(self.sk, data), doc)
+            r = safe.run_safely("Edit Sketch", lambda: convert.write(self.sk, data), doc, keep_broken=True)
+            # (the sketch is kept as drawn though a feature on it fails, as in the old program; that one says so)
         _FINISHED.pop((doc.Name, self.sk.Name), None)
         if not unchanged and r.ok and isinstance(r.value, dict) and r.value.get("changed") \
                 and doc.UndoNames[:1] == ["Edit Sketch"]:

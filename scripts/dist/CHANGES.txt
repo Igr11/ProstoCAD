@@ -5,6 +5,10 @@ This build: VERSION
 Newest build first. The build name is the name of the zip file.
 
 
+0.18.3
+----
+- Finish Sketch keeps the sketch as drawn even when a feature built on it fails (a Revolve whose profile is no longer closed): before, the whole edit of the sketch was undone. The failing feature is named in red, as in earlier versions, and Undo after Finish opens the sketch again.
+
 0.18.2
 ----
 - Finish Sketch no longer leaves the sketch empty. A dimension or a constraint the sketch could not hold (one it has already, or one against the others) made the whole sketch go back to how it was opened; now only that one is taken off, the rest of the sketch is kept, and a red message names what was taken off.

@@ -794,11 +794,13 @@ def _relink(doc):
         log.report("warning", "Could not repair formula links: %s" % e, traceback.format_exc())
 
 
-def run_safely(label, fn, doc=None, only=None, quiet_broken=False):
+def run_safely(label, fn, doc=None, only=None, quiet_broken=False, keep_broken=False):
     """Run fn() as one undo step named `label`. Never raises at the outermost level. only: the objects to recompute
     (an open sketch: the part follows on Finish Sketch; or a function of fn's result giving them), else the whole
     document. quiet_broken: when the change broke
-    other objects it is undone without a message, their names in the result's `broken` (the caller asks)."""
+    other objects it is undone without a message, their names in the result's `broken` (the caller asks).
+    keep_broken: the change is kept though what is built on it fails (Finish Sketch, as the old program's: the sketch
+    stays as drawn, the failing features say so in red; it lost the whole drawing: the user, 2026-11-28)."""
     global _depth
     if _depth > 0:
         return SafeResult(True, fn())  # nested: the outer guard owns the transaction and catches errors
@@ -846,8 +848,10 @@ def run_safely(label, fn, doc=None, only=None, quiet_broken=False):
         if repair_links(doc, links):  # a size change lost a fillet's edges: found again, computed again
             doc.recompute()
         found = broken_now(doc, broken_before, {o.Name for o in only} if only else touched)
-        if found:
+        if found and not keep_broken:
             raise _InvalidResult("; ".join(why for _n, why in found), [n for n, _why in found])
+        if found:
+            log.report("error", "; ".join(why for _n, why in found))
         done = True
     except Exception as e:
         try:
@@ -870,4 +874,4 @@ def run_safely(label, fn, doc=None, only=None, quiet_broken=False):
             added.close(done)
     settle.note_failed(doc)
     doc.commitTransaction()
-    return SafeResult(True, value)
+    return SafeResult(True, value, broken=[n for n, _why in found] if found else [])
