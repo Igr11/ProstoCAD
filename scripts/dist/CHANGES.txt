@@ -5,6 +5,10 @@ This build: VERSION
 Newest build first. The build name is the name of the zip file.
 
 
+0.18.4
+----
+- In a sketch, a dimension from a sketch line to an edge or corner of the part is placed now (in FreeCAD it failed with an error).
+
 0.18.3
 ----
 - Finish Sketch keeps the sketch as drawn even when a feature built on it fails (a Revolve whose profile is no longer closed): before, the whole edit of the sketch was undone. The failing feature is named in red, as in earlier versions, and Undo after Finish opens the sketch again.

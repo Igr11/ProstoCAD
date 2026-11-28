@@ -665,6 +665,47 @@ class Shell(QtCore.QObject):
                 w.show()
 
     @staticmethod
+    def _project_for_dimension(sk, owner, sub):
+        """`owner`'s `sub` projected into `sk` as construction by choice (never part of a profile, whatever ⚙ ▸
+        Projected Edges says), in its own undo step; its geo id. One projected already is not projected again."""
+        from incad.core import safe, sketch_model_dims
+        from incad.core import sketch as sketches
+        g = sketch_model_dims.external_of(sk, owner, sub)
+        if g is not None:
+            return g
+
+        def project():
+            sk.addExternal(owner.Name, sub, False, False)
+            sk.recompute()
+            new = sketch_model_dims.external_of(sk, owner, sub)
+            if new is not None and new in sketches.projected(sk):
+                sketches.set_projected_construction(sk, [new], True)
+        if sk.Document.HasPendingTransaction:
+            project()  # the running tool's own open step (no pick yet): undone with it
+        else:
+            r = safe.run_safely("Project Geometry", project, sk.Document, only=[sk])
+            if not r.ok:
+                raise ValueError(r.error)
+        return sketch_model_dims.external_of(sk, owner, sub)
+
+    @staticmethod
+    def _model_element_at(obj, point, picked, tol):
+        """The corner or edge of `obj` a click at `point` means: a corner within `tol`, else an edge within it,
+        else the picked edge or corner itself (a face seen edge-on is picked as the face)."""
+        import Part
+        shape = obj.Shape
+        here = Part.Vertex(point)
+        best = None
+        for kind, items in (("Vertex", shape.Vertexes), ("Edge", shape.Edges)):
+            for i, item in enumerate(items, 1):
+                d = item.distToShape(here)[0]
+                if d < tol and (best is None or d < best[0]):
+                    best = (d, "%s%d" % (kind, i))
+            if best is not None:
+                return best[1]
+        return picked if picked.startswith(("Edge", "Vertex")) else None
+
+    @staticmethod
     def _restore_shortcuts(snap):
         saved = snap.get("std_shortcuts") or {"Std_New": snap.get("std_new") or "Ctrl+N"}  # older snapshots
         for name, seq in saved.items():
