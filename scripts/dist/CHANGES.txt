@@ -5,6 +5,10 @@ This build: VERSION
 Newest build first. The build name is the name of the zip file.
 
 
+0.18.5 (unreleased)
+----
+- Shell: at an inner corner that is not square (a slanted side meeting a straight one) the wall is as thick as asked and its inside corner sharp; before, it bulged into the hollow there.
+
 0.18.4
 ----
 - In a sketch, a dimension from a sketch line to an edge or corner of the part is placed now (in FreeCAD it failed with an error).

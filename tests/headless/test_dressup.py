@@ -150,6 +150,28 @@ class DressUpTest(unittest.TestCase):
         self.assertIn("current shape", str(ctx.exception))
 
 
+class ShellSlantedInnerCornerTest(unittest.TestCase):
+    """A flag-shaped plate (the user's sketch_bugs, 2026-11-28): a slanted side meets a straight one at an inner corner
+    that is not square. Open on top, 2 mm walls: the hollow's corner is sharp and 2 mm from both sides; the walls
+    bulged 1.2 mm into the hollow there."""
+
+    def test_the_inner_corner_is_sharp_and_two_mm_from_both_sides(self):
+        import Part
+        from incad.core import shell_solid
+        V = App.Vector
+        outline = [V(17.51, 8.14, 0), V(-8.76, 8.14, 0), V(5, -1.59, 0), V(5, -8.17, 0), V(17.51, -8.17, 0)]
+        plate = Part.Face(Part.makePolygon(outline + [outline[0]])).extrude(V(0, 0, 3))
+        top = [f for f in plate.Faces if abs(f.CenterOfMass.z - 3) < 1e-9]
+        shell, _how = shell_solid.make(plate, top, 2.0)
+        self.assertTrue(shell.isValid())
+        hollow = plate.cut(shell)
+        sides = [f for f in plate.Faces if abs(f.normalAt(0, 0).z) < 1e-9]
+        for f in sides:
+            self.assertGreater(hollow.distToShape(f)[0], 2 - 1e-6)
+        self.assertFalse(shell.isInside(V(7.3, -0.3, 2.5), 1e-7, True), "the wall bulges into the hollow at the corner")
+        self.assertTrue(shell.isInside(V(6.9, -0.6, 2.5), 1e-7, True), "the wall at the corner is too thin")
+
+
 class ShellBeforeThreadTest(unittest.TestCase):
     """The user's real part: the kernel can't shell it once the thread is in. shell_before_thread puts End of
     Part above the thread, shells there (the picked top face mapped onto the earlier feature), and moves End of

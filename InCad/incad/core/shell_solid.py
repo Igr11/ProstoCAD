@@ -243,10 +243,25 @@ def _corner_blocks(base, keep, t):
                         base.isInside(p + (na - nb) * eps, 1e-7, False)):
                     continue  # outward-turning: the slabs overlap there
                 try:
-                    blocks.append(e.extrude(na * -t).extrude(nb * -t))
+                    blocks.append(_corner_block(e, na, nb, t))
                 except Exception:
                     pass
     return [x for x in blocks if not x.isNull() and x.Volume > 1e-12]
+
+
+def _corner_block(e, na, nb, t):
+    """The wall missing between two faces' slabs at an inward-turning edge `e` (na, nb the faces' outward normals):
+    on a straight edge the four-sided piece from the edge to the end of each slab and to where the two walls' inner
+    sides meet, so the corner is sharp and t from both faces; a square block was right only at 90 degrees and stood
+    into the hollow at any other angle (the user's flag-shaped plate: a bump 1.2 mm into it). A curved edge, or two
+    faces almost back to back: the square block, as before."""
+    c = 1.0 + na.dot(nb)
+    if type(e.Curve).__name__ != "Line" or c < 0.05:
+        return e.extrude(na * -t).extrude(nb * -t)
+    m = (na + nb) * (-t / c)  # where the inner sides meet: m.na = m.nb = -t
+    p0, p1 = e.Vertexes[0].Point, e.Vertexes[-1].Point
+    face = Part.Face(Part.makePolygon([p0, p0 - na * t, p0 + m, p0 - nb * t, p0]))
+    return face.extrude(p1 - p0)
 
 
 def _round_slab(face, t):
