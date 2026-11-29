@@ -452,6 +452,11 @@ def _rank(rows):
     return rank
 
 
+def holds(coords, rels, tol=1e-6):
+    """Every relation is met at coords."""
+    return all(abs(r.f([v for p in r.points for v in coords[p]])) <= tol for r in rels)
+
+
 def adds_nothing(coords, rels, new, fixed=()):
     """The new relations hold already and say nothing the others do not."""
     fixed = set(fixed)
@@ -521,7 +526,8 @@ def solve(coords, rels, targets, fixed=(), steps=40, tol=1e-9, seeds=()):
     nothing is pulled. Returns the new coords, or None when the relations cannot be met."""
     fixed = set(fixed)
     pulled = [p for p in targets if p not in fixed]
-    if not pulled and not seeds:
+    seeds = [p for p in seeds if p not in fixed]  # a fixed seed moves nothing: with no other, nothing can come
+    if not pulled and not seeds:  # (Collinear to a projection clicked second was set and held nothing: the user)
         return None
     x = [list(c) for c in coords]
     for p in pulled:

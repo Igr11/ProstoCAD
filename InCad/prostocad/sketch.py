@@ -5019,12 +5019,16 @@ class SketchView(TrimTools, SlotTools, PolygonTools, MoveTools, TextTools, Corne
             if name == "Symmetric":  # the first point stays, the second comes; the line is the axis
                 first = set(self._con_points(items[2])) | set(self._con_points(items[0]))
                 rest = set(self._con_points(items[1])) - first
+            def sound(got):  # met, and nothing squeezed to nothing on the way
+                return got is not None and sk.holds(got, extra) \
+                    and not any(math.hypot(got[a][0] - got[b][0], got[a][1] - got[b][1]) < 1e-6 for a, b in self.lines) \
+                    and not any(math.hypot(got[c][0] - got[s_][0], got[c][1] - got[s_][1]) < 1e-6 for c, s_, _e in self.arcs)
             got = sk.solve(coords, rels + extra, {}, fixed | first, seeds=[k for k in rest if k not in first])
-            if got is None:  # it cannot come: then what stood gives
+            if not sound(got):  # it cannot come (or only by squeezing a figure flat): then what stood gives
+                # (a slanted line first, a rectangle's side second: the rectangle went flat and Collinear was refused;
+                # a projection second: nothing moved and it was set unheld: the user, 2026-11-29)
                 got = sk.solve(coords, rels + extra, {}, fixed, seeds=list(first | rest))
-            bad = got is None or any(math.hypot(got[a][0] - got[b][0], got[a][1] - got[b][1]) < 1e-6 for a, b in self.lines) \
-                or any(math.hypot(got[c][0] - got[s_][0], got[c][1] - got[s_][1]) < 1e-6 for c, s_, _e in self.arcs)
-            if bad:
+            if not sound(got):
                 self._con_prompt("%s: conflict with the other constraints, nothing changed" % name)
                 log.say("constraint refused: conflict", name, items)
                 return

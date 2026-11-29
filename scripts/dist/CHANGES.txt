@@ -20,6 +20,12 @@ Newest build first. The build name is the name of the zip file.
 - Sketch, Dimension: a size to a corner or edge of the part that other sizes already hold goes in as a reference at once, also when the corner was projected before; before, a question box came up.
 - Assembly: a part is not dragged while a sketch is open in another tab (the new sketch, as the old one).
 - Shell: at an inner corner that is not square (a slanted side meeting a straight one) the wall is as thick as asked and its inside corner sharp; before, it bulged into the hollow there.
+- Sketch, Collinear, Parallel, Perpendicular and the other constraints: with a projected edge of the part picked second, the line comes to it; before, the constraint was set but nothing moved.
+- Sketch, Collinear: a line made collinear with a side of a rectangle (the line picked first) is set; before, it was refused as a conflict.
+- Sketch: a constraint that cannot be met is never set; before, its mark could show on a figure it did not hold.
+- Sketch: Zoom All takes in the whole sketch; before, it went by the part and the planes alone and left the drawing cut off.
+- Sketch, Finish: a sketch drawn past the view it comes back to is shown whole.
+- Snap Fit: a line on the edge of a thin wall that slants just under the rim (a shell after a chamfer or fillet) is taken as on the wall; before, it was refused with "draw each line on the top of a wall".
 
 0.18.4
 ----

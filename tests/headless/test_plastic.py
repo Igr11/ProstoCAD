@@ -235,6 +235,20 @@ class PlasticTest(unittest.TestCase):
         self.assertTrue(out.isInside(V(20, -0.75, 15), 1e-6, True), "on the wall's outer face")
         self.assertTrue(out.isInside(V(20, 0.7, 27.7), 1e-6, True), "its catch back over the rim")
 
+    def test_snap_fit_on_a_wall_slanted_under_the_rim(self):
+        """The user, 2026-11-29: a 0.2 mm shell after a chamfer and a fillet; its inside edge lies 0.01 mm further in
+        just under the rim, where the wall is looked for, and a line drawn on the edge was refused as off the wall."""
+        ring = Part.Face(Part.makePolygon([V(0, 0, -0.01), V(40, 0, -0.01), V(40, 30, -0.01), V(0, 30, -0.01), V(0, 0, -0.01)]))
+        ring = ring.cut(Part.Face(Part.makePolygon([V(2.01, 2.01, -0.01), V(37.99, 2.01, -0.01), V(37.99, 27.99, -0.01),
+                                                    V(2.01, 27.99, -0.01), V(2.01, 2.01, -0.01)])))
+        ring = ring.Faces[0]
+        a, b = V(15, 2, 0), V(25, 2, 0)  # on the rim's inner edge, 0.01 off the wall under it
+        right = (b - a).normalize().cross(V(0, 0, 1))
+        reach = plastic._across_wall(ring, (a + b) * 0.5, right)
+        self.assertIsNotNone(reach, "a line on the edge counts as on the wall")
+        self.assertAlmostEqual(sum(reach), 2.01, places=6)
+        self.assertIsNone(plastic._across_wall(ring, V(20, 15, 0), right), "in the hollow: off the wall")
+
     def test_snap_fit_off_the_wall_and_too_far_down(self):
         sk = self.hooks(((15, 15, 0), (25, 15, 0)))  # over the middle of the box: no wall under it
         values = dict(plastic.SNAP_FIT.defaults(self.doc, self.body), sketch=sk.Name)

@@ -26,7 +26,7 @@ CONSTRAINT_COMMANDS = {"sketch.coincident": "Coincident", "sketch.concentric": "
                        "sketch.collinear": "Collinear", "sketch.perpendicular": "Perpendicular",
                        "sketch.tangent": "Tangent", "sketch.equal": "Equal", "sketch.symmetric": "Symmetric",
                        "sketch.fix": "Fix"}
-ROUTED = {"edit.undo", "edit.redo", "edit.delete", "view.look_at"}  # the old program's own commands the open sketch
+ROUTED = {"edit.undo", "edit.redo", "edit.delete", "view.look_at", "view.zoom_all"}  # the old program's own commands the open sketch
 # answers (Look At: straight at the sketch again, as the new program's Look At in a sketch)
 CUBE = 170  # px: the 3D view's navigation cube, top right; its clicks go to the 3D view (the layer leaves it out)
 STILL_MS = 150  # the camera still this long (and no button held for a turn): the turn is over, the grid is drawn again
@@ -537,6 +537,65 @@ class Session(Windows, Menu, Project):
     def _cam(self):
         return self.view.getCameraNode()
 
+    def _drawn_box(self):
+        """What is drawn in the sketch (circles and arcs whole, pictures too), as a box of the model; None: nothing."""
+        import FreeCAD as App
+        lay = self.layer
+        flat = [(p.x(), p.y()) for p in list(lay.pts) + list(lay.image_corners())]
+        for a in lay.arcs:
+            c, r = lay.pts[a[0]], math.hypot(lay.pts[a[1]].x() - lay.pts[a[0]].x(), lay.pts[a[1]].y() - lay.pts[a[0]].y())
+            flat += [(c.x() - r, c.y() - r), (c.x() + r, c.y() + r)]
+        if not flat:
+            return None
+        plc = self._placement()
+        box = App.BoundBox()
+        for x, y in flat:
+            box.add(plc.multVec(App.Vector(x, y, 0)))
+        return box
+
+    def _scene_box(self):
+        """What the 3D view shows (FreeCAD's own Zoom All goes by it), as a box of the model; None: nothing."""
+        import FreeCAD as App
+        from pivy import coin
+        vp = self.view.getViewer().getSoRenderManager().getViewportRegion()
+        act = coin.SoGetBoundingBoxAction(vp)
+        act.apply(self.view.getViewer().getSceneGraph())
+        b = act.getBoundingBox()
+        if b.isEmpty():
+            return None
+        lo, hi = b.getMin().getValue(), b.getMax().getValue()
+        return App.BoundBox(lo[0], lo[1], lo[2], hi[0], hi[1], hi[2])
+
+    def _fit_box(self, box):
+        """The camera onto the box, looking the way it looks now (the layer follows the camera)."""
+        from pivy import coin
+        cam = self._cam()
+        vp = self.view.getViewer().getSoRenderManager().getViewportRegion()
+        cam.viewBoundingBox(coin.SbBox3f(box.XMin, box.YMin, box.ZMin, box.XMax, box.YMax, box.ZMax),
+                            vp.getViewportAspectRatio(), 1.0)
+
+    def _all_seen(self, box):
+        """Every corner of the box is on the screen."""
+        from incad.qt import viewport_of
+        vp = viewport_of(self.view)
+        w, h = vp.width() * vp.devicePixelRatioF(), vp.height() * vp.devicePixelRatioF()
+        for i in range(8):
+            x, y = self.view.getPointOnViewport(box.getPoint(i))
+            if not (0 <= x <= w and 0 <= y <= h):
+                return False
+        return True
+
+    def zoom_all(self, drawn=None):
+        """Zoom All with the sketch open: the sketch's drawing and all the view shows (in the old program the sketch was
+        in the 3D view and FreeCAD's Zoom All took it in; the new sketch is drawn over it, and was left out: the user)."""
+        drawn = self._drawn_box() if drawn is None else drawn
+        box = self._scene_box()
+        if drawn is not None:
+            box = drawn if box is None else box.united(drawn)
+        if box is None:
+            return
+        self._fit_box(box)
+
     def _turn_to(self, rot, then=None):
         """The camera turned to `rot` (a FreeCAD Rotation) in TURN_MS round the point it looks at, as FreeCAD's own turn
         to a sketch goes (round the sketch's middle it swung sideways at the first frame and rocked on the way; the
@@ -820,6 +879,8 @@ class Session(Windows, Menu, Project):
             return self.cancel()
         if cmd == "view.look_at":  # the new program's Look At in a sketch: straight at it again
             return self._turn_to(self._facing())
+        if cmd == "view.zoom_all":
+            return self.zoom_all()
         if cmd == "edit.undo":
             if self.fresh and self._unchanged() and not v.tool:  # a new sketch back as it was made: Undo takes the
                 return self.cancel(taken_away=True)  # sketch away too, as the old program's Undo takes back its "New Sketch"
@@ -1047,11 +1108,22 @@ class Session(Windows, Menu, Project):
         if compute:  # (Cancel does it, when it has taken the steps back)
             settle.recompute(doc, self._quiet.failed if unchanged else ())
 
+        try:
+            drawn = self._drawn_box()
+        except Exception:
+            drawn = None
+            log.logger().exception("the sketch's box")
+
         def back():
             try:
                 self.view.setCamera(self.camera_before)  # exactly as it was (the turn below goes most of the way)
             except Exception:
                 log.logger().exception("camera back after the sketch")
+            try:  # the sketch drawn past the view it came back to: the view takes it in whole (the user, 2026-11-29)
+                if drawn is not None and not self._all_seen(drawn):
+                    self.zoom_all(drawn)
+            except Exception:
+                log.logger().exception("the sketch into view after Finish")
             try:
                 import shiboken6
                 if lay in _LAYERS:

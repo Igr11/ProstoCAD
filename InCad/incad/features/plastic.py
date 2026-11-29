@@ -149,6 +149,9 @@ def _lines(sk):
 
 
 # ----- Snap Fit -----
+WALL_TOL = 0.05  # mm: a line this near the wall's top, under the rim, is on it
+
+
 def _across_wall(support, mid, right):
     """How far the wall's top reaches from `mid` towards -right and +right (a, b), or None off the wall."""
     z = support.BoundBox.ZMin
@@ -158,11 +161,13 @@ def _across_wall(support, mid, right):
         pieces = probe.common(support).Edges
     except Exception:
         return None
-    for e in pieces:
-        if e.distToShape(Part.Vertex(m))[0] < 1e-4:
-            ends = [(v.Point - m).dot(right) for v in e.Vertexes]
-            return -min(ends), max(ends)
-    return None
+    near = [(e.distToShape(Part.Vertex(m))[0], e) for e in pieces]
+    near = [(d, e) for d, e in near if d < WALL_TOL]
+    if not near:
+        return None
+    e = min(near, key=lambda t: t[0])[1]  # a slanted wall (a shell after a chamfer or fillet) leaves the edge a little
+    ends = [(v.Point - m).dot(right) for v in e.Vertexes]  # aside just under the rim: the line on it still counts
+    return max(-min(ends), 0.0), max(max(ends), 0.0)  # (the user's 0.2 mm wall, 0.01 off: refused, 2026-11-29)
 
 
 def hook_solid(values, line, support, bounds=None):
