@@ -93,12 +93,13 @@ def test_0_block_and_slot_cut():
 
 def test_1_edit_a_sketch_from_the_tree_menu():
     sk = doc().getObject(ST["block"]).Profile[0]
+    from incad.sketch_next import session
     rmb(sk.Name, "browser.edit")
-    gd = Gui.ActiveDocument
-    assert gd.getInEdit() is not None and gd.getInEdit().Object is sk, "the sketch opens for editing"
+    harness.pump(800)
+    assert session.current() is not None and session.current().sk is sk, "the sketch opens for editing"  # 0.18: new
     commands.REGISTRY.run("sketch.finish")
     harness.pump(800)
-    assert gd.getInEdit() is None
+    assert session.current() is None
 
 
 def test_2_edit_a_feature_from_the_tree_menu():

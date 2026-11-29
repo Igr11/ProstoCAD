@@ -7,6 +7,18 @@ Newest build first. The build name is the name of the zip file.
 
 0.18.5 (unreleased)
 ----
+- Sketch, Polygon: Sides, Circle, Diameter and Angle in its window change the polygon just drawn (before they only went to the next one); one Undo gives it back as drawn.
+- Sketch, Rotate: what was chosen is turned; before, a turned copy was added and the original stayed.
+- Sketch: an end centre of a slot pulled keeps the slot together; before, the other end could fly far away.
+- Sketch: with Snap to Grid, a horizontal or vertical line's other coordinate goes onto the grid too (a corner came 9.97 instead of 10).
+- Sketch: a dimension set by a formula reads "fx" before its value.
+- Sketch: Esc or Cmd+Z inside Rectangle and the other shapes says that tool's first step, not the Line's.
+- Sketch: a spline whose end stands still on one point (many poles there) is written without that piece, so a feature on it builds.
+- Zoom Selection (ribbon and the view cube's menu): also zooms to a hidden step or sketch chosen in the tree; with nothing chosen it says to select something (before it did nothing).
+- Revolve: a cut about a straight edge of the part that is not in the sketch's plane is made; before, a right result was refused as "could not cut it soundly".
+- Rectangular, Circular Pattern and Mirror of features: a Boss, Snap Fit or Lip / Groove is repeated; before, the window said "Click a feature to repeat" with it picked.
+- Sketch, Dimension: a size to a corner or edge of the part that other sizes already hold goes in as a reference at once, also when the corner was projected before; before, a question box came up.
+- Assembly: a part is not dragged while a sketch is open in another tab (the new sketch, as the old one).
 - Shell: at an inner corner that is not square (a slanted side meeting a straight one) the wall is as thick as asked and its inside corner sharp; before, it bulged into the hollow there.
 
 0.18.4

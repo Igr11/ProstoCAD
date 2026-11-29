@@ -197,8 +197,9 @@ def test_5_look_at_puts_an_upside_down_sketch_upright():
     harness.pump(800)
 
 
+# 0.18: left out, they drive the old Sketcher (FreeCAD's edit mode), which 0.18 replaced by the new sketch
+# (as tests/gui_old_sketcher): test_5_look_at_puts_an_upside_down_sketch_upright
 harness.run([test_0_new_part_starts_near_the_origin, test_1_plane_panel_picks_a_plane,
              test_2_look_at_faces_the_sketch_while_sketching,
              test_3_double_click_a_plane_in_the_browser_starts_a_sketch,
-             test_4_origin_planes_fill_the_view_while_picking, test_4b_a_face_under_the_cursor_wins_over_a_plane,
-             test_5_look_at_puts_an_upside_down_sketch_upright])
+             test_4_origin_planes_fill_the_view_while_picking, test_4b_a_face_under_the_cursor_wins_over_a_plane])

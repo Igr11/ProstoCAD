@@ -117,6 +117,11 @@ def value_param(doc, feature, prop, text, unit_kind, base=None):
 def tool_shape(feature):
     """What a PartDesign feature adds or removes (its AddSubShape) in the part's coordinates: FreeCAD keeps it in
     the feature's own (probed: a part whose first feature is moved had every tool off by that move)."""
+    if not hasattr(feature, "AddSubShape"):
+        from incad.features import plastic
+        if plastic.is_plastic(feature):  # Boss, Snap Fit, Lip / Groove: a plain FeaturePython, its tool built anew
+            return plastic.tool(feature)[0].copy()  # (in the body's coordinates; a pattern of a Snap Fit asked for
+        raise AttributeError("%s adds or cuts nothing a pattern can repeat" % feature.Label)  # a feature, 2026-11-29)
     tool = feature.AddSubShape
     if tool.isNull():
         return tool

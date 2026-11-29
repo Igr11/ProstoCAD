@@ -511,6 +511,12 @@ def show_in_browser():
     shell.instance().show_in_browser()
 
 
+def zoom_selection():
+    """Zoom Selection (the ribbon, the cube's menu): also a hidden step or sketch; nothing chosen: says so."""
+    from incad.ui import shell
+    shell.instance().zoom_selection()
+
+
 def show_in_window():
     from incad.ui import shell
     shell.instance().show_in_window(_target_object().Name)
@@ -1703,7 +1709,7 @@ def commands():
                 tooltip="Every parameter in one window: values, formulas, what uses them, Delete Unused"),
         Command(id="view.look_at", label="Look At", icon="look_at", handler=look_at,
                 tooltip="Look straight at the selection, or at the sketch being edited"),
-        _std("view.zoom_selection", "Zoom Selection", "zoom_selection"),
+        Command(id="view.zoom_selection", label="Zoom Selection", icon="zoom_selection", handler=zoom_selection),
         Command(id="view.toggle_visibility", label="Hide / Show", icon="visibility", handler=toggle_visibility,
                 shortcut="Space", contexts=frozenset({"part", "origin", "browser", "assembly"}),
                 tooltip="Hide or show the selected solids (or assembly parts), origin planes, axes, centre point "

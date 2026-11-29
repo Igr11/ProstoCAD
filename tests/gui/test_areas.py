@@ -131,13 +131,15 @@ def test_3_tree_shows_the_sketch_under_the_feature_and_edits_follow():
     context.set_target(sk.Name)
     commands.REGISTRY.run("browser.edit")
     harness.pump(1000)
-    assert Gui.ActiveDocument.getInEdit() is not None and Gui.ActiveDocument.getInEdit().Object is sk
+    from incad.sketch_next import session
+    assert session.current() is not None and session.current().sk is sk  # 0.18: the new sketch opens on it
+    commands.REGISTRY.run("sketch.cancel") if commands.REGISTRY.has("sketch.cancel") else session.current().cancel()
+    harness.pump(1000)
+    v_before = body().Shape.Volume
     circle = [i for i, g in enumerate(sk.Geometry) if g.TypeId == "Part::GeomCircle"][0]
-    sk.delGeometry(circle)
+    sk.delGeometry(circle)  # the sketch changed (as an edit leaves it): the feature on its area follows
     sk.addGeometry(Part.Circle(App.Vector(15, 5, 0), App.Vector(0, 0, 1), 4))  # a bigger circle
     doc().recompute()
-    v_before = body().Shape.Volume
-    commands.REGISTRY.run("sketch.finish")
     harness.pump(1500)
     import math
     assert abs(body().Shape.Volume - v_before - math.pi * (16 - 9) * 10) < 0.5, (v_before, body().Shape.Volume)

@@ -66,7 +66,9 @@ def _dependents(body, roots, pattern):
 
 
 def _patternable(obj):
-    return obj.TypeId in _PATTERNABLE or obj.TypeId.startswith(("PartDesign::Additive", "PartDesign::Subtractive"))
+    from incad.features import plastic
+    return obj.TypeId in _PATTERNABLE or obj.TypeId.startswith(("PartDesign::Additive", "PartDesign::Subtractive")) \
+        or plastic.is_plastic(obj)  # Boss, Snap Fit, Lip / Groove
 
 
 def _summary(doc, f):

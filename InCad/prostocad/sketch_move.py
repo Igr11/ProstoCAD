@@ -1,7 +1,9 @@
 """Copy by a start point, Paste onto magnets, Rotate round a pivot. Copy asks for its start point (Esc: the middle); the
 copy hangs on the pointer by it and goes on being placed until Esc; Space turns it. Rotate takes what is chosen, a pivot,
-then the angle: magnets every 15°, typed, or anywhere. It always makes a turned copy; the original stays with its ties, and
-is deleted by hand if it is not wanted (the user)."""
+then the angle: magnets every 15°, typed, or anywhere. Rotate turns what was chosen itself: it comes back turned and the
+original goes, in one step (the user, 2026-11-13: a copy left on its original after a full turn was two texts in one
+place; before that Rotate always added a turned copy and kept the original). A copy being pasted turned with Space is
+still a copy."""
 import math
 
 from PySide6 import QtCore, QtGui
@@ -120,7 +122,7 @@ class MoveTools:
         r = self.rotating
         self.prompt.emit("Rotate  " + ("Click the shape to rotate  ·  Esc gives it up" if r["clip"] is None else
                                        "Click the pivot point, anywhere  ·  Esc gives it up" if r["pivot"] is None else
-                                       "Click the angle, or type it  Enter  ·  The copy is added turned  ·  Esc gives it up"))
+                                       "Click the angle, or type it  Enter  ·  Esc gives it up"))
 
     def rot_cancel(self):
         r, self.rotating = self.rotating, None
@@ -187,7 +189,8 @@ class MoveTools:
         self._rot_finish()
 
     def _rot_finish(self):
-        """The turned copy in; the original goes unless it is kept. One Cmd+Z takes it all back."""
+        """What was chosen comes back turned and the original goes (a pasted copy turned with Space stays a copy). One
+        Cmd+Z takes it all back."""
         r = self.rotating
         a = r["angle"]
         if abs(a) < 1e-9 and not r["resume"]:
@@ -215,6 +218,10 @@ class MoveTools:
         self.pts_turn = (r["pivot"], a)
         self._paste_place(r["pivot"])
         self.pts_turn = None
+        if r["chosen"] is not None and not r["resume"]:  # Rotate: what was chosen is what turned, the original goes
+            self._clear_choice()
+            self.sel_lines, self.sel_arcs, self.sel_ells, self.sel_spls, self.sel_pts = (set(x) for x in r["chosen"])
+            self._delete()
         del self.steps[n:]
         self.steps.append(("state", st, len(self.lines), len(self.arcs)))
         self.clip = r["had"]

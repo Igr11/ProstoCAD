@@ -25,6 +25,8 @@ from incad.core import soundness
 
 LIN = 1e-6  # mm: a point on a plane, a face in the profile's plane
 VOL_REL = 1e-6  # a result's volume within this part of the volumes it is made of
+VOL_CHECK = 1e-5  # a Boolean's result against the volume it must have: both are OpenCASCADE's sums over curved faces,
+# 1e-6 apart on a ring turned about an edge off the profile's plane (the user's Revolve cut, 2026-11-29: right, refused)
 FUZZY = (1e-6, 1e-5, 1e-4)  # mm: the Boolean's fuzzy values, tried in turn after the plain one
 SEW = (1e-7, 1e-6, 1e-5)  # mm: the sewing tolerances
 MANY_FACES = 3000  # a part with more (an STL's triangles): the Boolean first, no full validity check
@@ -308,7 +310,7 @@ def _right(shape, want, scale, full_check=True):
     if full_check and not shape.isValid():
         return False
     vol = _volume(shape)
-    return vol is not None and vol > 0 and abs(vol - want) <= VOL_REL * max(scale, 1.0)
+    return vol is not None and vol > 0 and abs(vol - want) <= VOL_CHECK * max(scale, 1.0)
 
 
 def _sew(faces):

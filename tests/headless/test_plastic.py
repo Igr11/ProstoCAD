@@ -190,6 +190,31 @@ class PlasticTest(unittest.TestCase):
         self.assertTrue(made.isInside(V(20, 3.8, 27.7), 1e-6, True), "the other side: into the box")
         self.assertFalse(made.isInside(V(20, 1.3, 27.7), 1e-6, True))
 
+    def test_snap_fit_repeated_by_a_pattern(self):
+        """The user, 2026-11-29: Rectangular Pattern of a Snap Fit said "Click a feature to repeat" though the Snap
+        Fit was picked (it has no AddSubShape: its tool is built anew). Three along X, and a Mirror of it."""
+        from incad.features import common, patterns
+        f = self.snap(((5, 2, 0), (11, 2, 0)))
+        one = f.Shape.Volume - self.shell.Shape.Volume
+        x = [o for o in self.body.Origin.OriginFeatures if o.Role == "X_Axis"][0]
+        k = patterns.RECT
+        p = k.create(self.doc, self.body, None, dict(k.defaults(self.doc, self.body, None),
+                                                     features=common.format_picks([(f, "")]),
+                                                     dir1=common.format_picks([(x, "")]), count1="3",
+                                                     spacing1="10 mm"))
+        self.doc.recompute()
+        self.assertNotIn("Invalid", p.State, p.getStatusString())
+        self.assertTrue(p.Shape.isValid())
+        self.assertAlmostEqual(p.Shape.Volume - f.Shape.Volume, 2 * one, delta=one * 0.02)
+        yz = [o for o in self.body.Origin.OriginFeatures if o.Role == "YZ_Plane"][0]
+        m = patterns.MIRROR
+        g = m.create(self.doc, self.body, None, dict(m.defaults(self.doc, self.body, None),
+                                                     features=common.format_picks([(f, "")]),
+                                                     plane=common.format_picks([(yz, "")])))
+        self.doc.recompute()
+        self.assertNotIn("Invalid", g.State, g.getStatusString())
+        self.assertAlmostEqual(g.Shape.Volume - p.Shape.Volume, one, delta=one * 0.02)
+
     def test_snap_fit_goes_on_the_face_of_the_nearer_edge(self):
         """Drawn either way, or a little in from the edge: the same strip; on the outer edge: outside the wall."""
         def alone(line):  # each on the bare box, never on the one before

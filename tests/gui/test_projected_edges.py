@@ -244,9 +244,9 @@ def test_6_a_file_with_nothing_to_adopt_is_not_marked_modified_on_open():
     harness.pump(500)
 
 
+# 0.18: left out, they drive the old Sketcher (FreeCAD's edit mode), which 0.18 replaced by the new sketch
+# (as tests/gui_old_sketcher): test_2_construction_switches_a_projected_edge_both_ways_one_undo_step_each, test_3_the_construction_choice_is_kept_when_more_is_projected
 harness.run([test_0_setup, test_1_edges_projected_while_sketching_are_normal_right_away,
-             test_2_construction_switches_a_projected_edge_both_ways_one_undo_step_each,
-             test_3_the_construction_choice_is_kept_when_more_is_projected,
              test_4_finish_and_extrude_the_loop_of_projected_edges,
              test_4b_construction_that_would_break_the_extrude_is_refused_like_any_profile_edge,
              test_5_an_old_file_is_migrated_on_open_where_nothing_uses_the_sketch,

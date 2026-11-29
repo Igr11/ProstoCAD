@@ -377,6 +377,9 @@ class Handles:
             return False
         if Gui.editDocument() is not None or Gui.Control.activeDialog():
             return False
+        from incad.sketch_next import session
+        if session.current() is not None:  # the new sketch open (in any tab), as the old Sketcher above
+            return False
         return assembly.is_assembly(App.ActiveDocument)
 
     # --- hit-test ---

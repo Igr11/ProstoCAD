@@ -44,6 +44,7 @@ SNAP_PX = 8.0
 SPL_GROUP = 64  # a spline's pieces looked at in groups of this many by the magnets
 PICK_POINT_PX = 8.0  # a point is taken this near, before any line under it
 PICK_LINE_PX = 6.0
+FORMULA_MARK = "fx"  # before the value of a dimension set by a formula
 RECT_NAMES = {"rect": "Rectangle", "rect_center": "Center Rectangle", "rect_3pt": "3-Point Rectangle",
               "rect_center_3pt": "3-Point Center Rectangle", "rect_rounded": "Rounded Rectangle",
               "arc": "3-Point Arc", "arc_center": "Center Arc", "arc_tangent": "Tangent Arc",
@@ -1104,8 +1105,22 @@ class SketchView(TrimTools, SlotTools, PolygonTools, MoveTools, TextTools, Corne
             b.hide()
         self.setFocus()
         if self.tool and self.tool != "constraint":
-            self.prompt.emit(self._tool_name() + "  Click where the line starts  ·  right-click stops " + self._tool_name())
+            first = self._first_prompt()  # the running tool's own first step, not the Line's words (the user,
+            if first:                     # 2026-11-12: ⌘Z with Rectangle on said "Click where the line starts")
+                self.prompt.emit(first)
         self._refresh()
+
+    def _first_prompt(self):
+        """What the running tool says at its first step, as its start says it; None for a tool that says nothing
+        here (Trim, Offset, Mirror, Dimension…: the user, 2026-11-12)."""
+        name = self._tool_name()
+        if self.tool in ("line", "line_single"):
+            return name + "  Click where the line starts  ·  right-click stops " + name
+        if self.tool in RECT_NAMES:
+            return name + "  " + RECT_PROMPTS[self.tool][0] + "  ·  right-click stops"
+        if self.tool in SPLINE_TOOLS:
+            return name + "  Click where it starts  ·  right-click stops " + name
+        return None
 
     def _arc_spans(self):
         """(arc, centre, radius, mid angle) for every piece of every arc: lines and arcs crossing it or ending on it
@@ -1651,7 +1666,23 @@ class SketchView(TrimTools, SlotTools, PolygonTools, MoveTools, TextTools, Corne
         # sooner; only with none of them near does a line, then level / upright, then a guide light up
         bonus = {0: 3.0, 1: 2.0, 2: 1.0, 3: 1.0}
         out.sort(key=lambda c: (0, c[1] - bonus[c[0]] / self.scale) if c[0] <= 3 else (c[0], c[1]))
-        return out[0][2]
+        best = out[0][2]
+        if best["kind"] in ("h", "v") and self.snap_grid != "Off":
+            # Horizontal / Vertical and Snap to Grid: the free coordinate on the grid's line as well, when one is near
+            # (the user, 2026-11-09: a rectangle's corner came 9.97 wide, Horizontal held only its height)
+            step = self._grid_step()
+            at = P(best["at"])
+            if best["kind"] == "h":
+                x = round(at.x() / step) * step
+                if abs(x - m.x()) <= tol:
+                    at.setX(x)
+            else:
+                y = round(at.y() / step) * step
+                if abs(y - m.y()) <= tol:
+                    at.setY(y)
+            if at != best["at"]:
+                best = dict(best, at=at, guides=[(g[0], at) for g in best["guides"]])
+        return best
 
     def _crossings(self):
         """(place, kind, ref) of every crossing of lines, arcs and splines. Worked out once until the sketch changes: with
@@ -2837,13 +2868,16 @@ class SketchView(TrimTools, SlotTools, PolygonTools, MoveTools, TextTools, Corne
         name, label = t.get("name"), self.dim_look.get("label", "Value")
         if t.get("driven"):
             body = "(" + body + ")"
+        # a dimension set by a formula says so: "fx" before what it reads (the user, 2026-11-11: "this must be seen
+        # on the dimension"; it read as any other one)
+        fx = FORMULA_MARK + " " if t.get("expr") and not t.get("driven") else ""
         if not name:
-            return body
+            return fx + body
         if label == "Name":
-            return name
+            return fx + name
         if label == "Both" or self.dim_panel.isVisible():  # while the box is open: to click by name
-            return name + " = " + body
-        return body
+            return fx + name + " = " + body
+        return fx + body
 
     def _dim_shown(self, t):
         """The value as people read it: the file's units or degrees, with the sign it was given."""
@@ -3192,7 +3226,17 @@ class SketchView(TrimTools, SlotTools, PolygonTools, MoveTools, TextTools, Corne
     def ask_reference(self):
         """A size other constraints set already: say so, and let it go in for information."""
         part = getattr(self, "part_picks", None) or []
-        if part and any(p in part for p in self.dim_picks):  # ProstoCAD 0.18 trial: a dimension to the part goes in
+        ends = {k for kind, i in part if kind in ("line", "arc", "ell", "spl") for k in self._shape_points((kind, i))}
+        projected = self._proj_points() if hasattr(self, "_proj_points") else set()
+
+        def on_part(p):  # a pick of the part: projected while Dimension ran, projected before, or a corner of either
+            if p in part:
+                return True
+            kind, i = p
+            if kind == "point":
+                return i in ends or i in projected
+            return kind in ("line", "arc", "ell", "spl") and hasattr(self, "is_projected") and self.is_projected(p)
+        if any(on_part(p) for p in self.dim_picks):  # ProstoCAD 0.18 trial: a dimension to the part goes in
             # as a reference at once, as the old program's (the user, 2026-11-10)
             said = getattr(self, "on_part_reference", None)
             if said is not None:
@@ -4462,6 +4506,7 @@ class SketchView(TrimTools, SlotTools, PolygonTools, MoveTools, TextTools, Corne
         if k == QtCore.Qt.Key_Escape:
             if self.rect_pts:
                 self._rect_reset()
+                self.prompt.emit(self._first_prompt())  # back to the tool's first step (the stage's words stayed)
             else:
                 self.stop_tool()
             return True
@@ -5517,7 +5562,17 @@ class SketchView(TrimTools, SlotTools, PolygonTools, MoveTools, TextTools, Corne
             return
         targets = {k: (p.x(), p.y()) for k, p in self._drag_targets(m).items()}
         targets.update({k: (p.x(), p.y()) for k, p in d["stay"].items()})
-        got = sk.solve([(p.x(), p.y()) for p in self.pts], d["rels"], targets, d["fixed"])
+        start = [(p.x(), p.y()) for p in self.pts]
+        if d["kind"] == "point" and list(targets) == [d["index"]]:
+            # a slot's end centre pulled: the solve starts with its two corners moved along with it (the radii are held
+            # while pulling; left behind, they sent the other end the other way, 63 m off; the user, 2026-11-12)
+            end = next((t["pts"] for t in self.ties if t["kind"] == "slot_end" and t["pts"][0] == d["index"]), None)
+            if end is not None:
+                k = d["index"]
+                dx, dy = targets[k][0] - start[k][0], targets[k][1] - start[k][1]
+                for q in end[1:]:
+                    start[q] = (start[q][0] + dx, start[q][1] + dy)
+        got = sk.solve(start, d["rels"], targets, d["fixed"])
         if d["stay"] and (got is None or any(math.hypot(got[k][0] - q[0], got[k][1] - q[1]) > 1e-3 for k, q in targets.items())):
             # a slot whose width is held does not get wider: a pulled side moves all of it
             step = m - d["at"]

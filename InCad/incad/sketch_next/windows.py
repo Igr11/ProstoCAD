@@ -213,6 +213,7 @@ class Windows:
             size, turn = w.field("diameter"), w.field("turn")
             v.box_w.typed = size.number if size.held and size.number > 0 else None
             v.box_ra.typed = turn.number if turn.held else None
+            self._poly_change_last(v.box_w.typed, v.box_ra.typed)
             st = _settings()
             st.setValue("poly_sides", v.poly_sides)
             st.setValue("poly_in", v.poly_in)
@@ -224,6 +225,28 @@ class Windows:
         w.show()
         self.feature = w
         v.setFocus()
+
+    def _poly_change_last(self, size, turn_deg):
+        """Nothing being drawn: the polygon just drawn takes the window's Sides, Circle, Diameter and Angle (the new
+        program's, the user: Sides changed nothing). The first change is one step back: one Undo, the polygon as drawn."""
+        import math
+        v = self.layer
+        last = getattr(self, "poly_last", None)
+        if v.rect_pts or last is None or not any(t is last for t in v.ties):
+            return
+        ic, rim = last["pts"][:2]
+        d = v.pts[rim] - v.pts[ic]
+        r, th = math.hypot(d.x(), d.y()), math.degrees(math.atan2(d.y(), d.x()))
+        same_turn = turn_deg is None or abs(math.remainder(turn_deg - th, 360.0)) < 1e-9
+        if len(last["pts"]) - 2 == v.poly_sides and (last["ref"] or {}).get("inside", True) == v.poly_in \
+                and (size is None or abs(size / 2.0 - r) < 1e-9) and same_turn:
+            return
+        st = v._state()
+        self.poly_last = v.poly_rebuild(last, v.poly_sides, v.poly_in, size, turn_deg)
+        if not getattr(self, "poly_stepped", False):
+            v.steps.append(("state", st, len(v.lines), len(v.arcs)))
+            self.poly_stepped = True
+        v.changed.emit()
 
     def _poly_live(self, size, turn):
         self.poly_shown = (size, turn)
@@ -245,6 +268,9 @@ class Windows:
         st = _settings()
         st.setValue("poly_sides", sides)
         st.setValue("poly_in", inside)
+        if not self.layer.rect_pts:  # one just drawn: the window changes it while nothing else is drawn
+            self.poly_last = next((t for t in reversed(self.layer.ties) if t["kind"] == "poly_of"), None)
+            self.poly_stepped = False
         w = self.feature
         if w is not None and w.drawing:
             w.show_choice("circle", "inside" if inside else "through")

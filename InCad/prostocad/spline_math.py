@@ -162,6 +162,39 @@ def _through_curve(points, periodic):
     return _Curve(bs)
 
 
+def _segment(c, first, last):
+    """The curve cut down to [first, last] of its parameter (OpenCASCADE's Segment, in place; the new program's)."""
+    c.bs.segment(float(first), float(last))
+    return c
+
+
+def still_ends(degree, knots, mults, poles, tol=TOL):
+    """(first, last) of the parameter where an open curve kept exactly moves, or None when it moves all along (or
+    never). A knot span stands still when the degree + 1 poles it is made of lie on one point (each coordinate within
+    tol, as distinct() takes points as one): the spans standing still at the start and at the end are left out, none
+    in the middle. poles: (x, y) or (x, y, z)."""
+    flat = [float(k) for k, m in zip(knots, mults) for _ in range(int(m))]
+    p, n = int(degree), len(poles)
+    if p < 1 or len(flat) != n + p + 1:
+        return None
+    spans = [i for i in range(p, n) if flat[i + 1] > flat[i]]  # span i runs from flat[i] to flat[i + 1]: poles i-p..i
+
+    def still(i):
+        q = poles[i - p]
+        return all(all(abs(r[j] - q[j]) <= tol for j in range(len(q))) for r in poles[i - p:i + 1])
+    a = 0
+    while a < len(spans) and still(spans[a]):
+        a += 1
+    if a == len(spans):
+        return None  # a point, not a curve: left as it is
+    b = len(spans)
+    while still(spans[b - 1]):
+        b -= 1
+    if a == 0 and b == len(spans):
+        return None
+    return flat[spans[a]], flat[spans[b - 1] + 1]
+
+
 def part_curve(c):
     """The Part.BSplineCurve inside a curve of this file (the trial writes it into Sketcher)."""
     return c.bs
@@ -188,7 +221,9 @@ def curve(kind, pts, closed, place=None):
     ex = exact_of(kind, len(pts), closed)
     if ex is not None:  # kept as its file has it: every pole counts, one on another too
         at = [place(q[0], q[1]) for q in pts] if place is not None else [(float(q[0]), float(q[1]), 0.0) for q in pts]
-        return _poles_curve(at, ex["d"], ex["k"], ex["m"], bool(closed), ex["w"])
+        c = _poles_curve(at, ex["d"], ex["k"], ex["m"], bool(closed), ex["w"])
+        ends = None if closed else still_ends(ex["d"], ex["k"], ex["m"], at)
+        return c if ends is None else _segment(c, *ends)  # where it stands still at an end: left out (the new program's)
     pts = distinct(pts, closed)
     n = len(pts)
     if n < 2:

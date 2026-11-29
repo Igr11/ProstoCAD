@@ -142,6 +142,9 @@ def _subtractive(o):
     (FeatureSubtractivePython, whose getAddSubType said Additive)."""
     if o.TypeId in ("PartDesign::Pocket", "PartDesign::Groove", "PartDesign::Hole") or "Subtractive" in o.TypeId:
         return True
+    from incad.features import plastic
+    if plastic.is_plastic(o):  # a Groove of Lip / Groove cuts; Boss, Snap Fit and Lip add
+        return plastic.settings(o).get("kind") == "lip" and plastic.settings(o).get("type") == "groove"
     try:
         return o.getAddSubType() == "Subtractive"
     except Exception:

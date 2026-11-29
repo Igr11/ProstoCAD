@@ -108,5 +108,7 @@ def test_9_cleanup():
     App.closeDocument(doc().Name)
 
 
-harness.run([test_0_jar_and_lid, test_1_copy_edges_lies_on_the_sketch_plane, test_2_a_lid_edge_is_copied_during_project,
+# 0.18: left out, they drive the old Sketcher (FreeCAD's edit mode), which 0.18 replaced by the new sketch
+# (as tests/gui_old_sketcher): test_2_a_lid_edge_is_copied_during_project
+harness.run([test_0_jar_and_lid, test_1_copy_edges_lies_on_the_sketch_plane,
              test_3_an_own_edge_is_still_projected_by_freecad, test_4_copy_edges_directly, test_9_cleanup])

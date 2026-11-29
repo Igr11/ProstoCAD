@@ -63,6 +63,9 @@ class AssemblyDrag:
         import FreeCADGui as Gui
         if Gui.editDocument() is not None or Gui.Control.activeDialog():
             return False  # a sketch or a FreeCAD task is open (in any tab): the drag's setEdit would close it
+        from incad.sketch_next import session
+        if session.current() is not None:
+            return False  # the new sketch is open (in any tab): no drag under it, as with the old Sketcher
         doc, link = self._component_at(view, viewport, x, y)
         if link is None or assembly.is_suppressed(link):
             return False

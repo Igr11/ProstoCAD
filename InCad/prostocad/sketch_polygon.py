@@ -88,8 +88,9 @@ class PolygonTools:
                 return t
         return None
 
-    def poly_rebuild(self, tie, n, inside):
-        """Other sides or the other circle: the centre, the size and the way it faces stay. Sizes on the old sides go."""
+    def poly_rebuild(self, tie, n, inside, size=None, turn_deg=None):
+        """Other sides or the other circle: the centre, the size and the way it faces stay. Sizes on the old sides go.
+        size: the circle's diameter, turn_deg: the way its rim faces (the Polygon window while drawing; None: as it is)."""
         n = max(LEAST_SIDES, min(MOST_SIDES, int(round(n))))
         steps = len(self.steps)
         ic, rim, *old = tie["pts"]
@@ -102,6 +103,11 @@ class PolygonTools:
         del self.steps[steps:]
         ic = next(i for i, a in enumerate(self.arcs) if self.is_circle(i) and _len(self.pts[a[0]] - c) < 1e-9 and abs(_len(self.pts[a[1]] - c) - r) < 1e-9)
         ic, rim = self.arcs[ic][:2]
+        if size is not None and size > 1e-9:
+            r = size / 2.0
+        if turn_deg is not None:
+            th = math.radians(turn_deg)
+        self.pts[rim] = c + P(math.cos(th), math.sin(th)) * r  # the circle found by its old size, then set
         far, turn = (r / math.cos(math.pi / n), math.pi / n) if inside else (r, 0.0)
         corners = [c + P(math.cos(th + turn + TAU * k / n), math.sin(th + turn + TAU * k / n)) * far for k in range(n)]
         self.constr = (self.constr + [False] * len(self.lines))[:len(self.lines)]

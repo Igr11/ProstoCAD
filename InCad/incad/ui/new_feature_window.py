@@ -57,6 +57,12 @@ class _Field:
         elif self.key in self.dialog.picks:
             self.dialog.picks[self.key].setEnabled(on)
 
+    def click(self):
+        """A pick field's button clicked (the old dialog's pick field was a button itself)."""
+        b = self.dialog.picks.get(self.key)
+        if b is not None:
+            b.click()
+
     def isEnabled(self):
         w = self.dialog.boxes.get(self.key) or self.dialog.picks.get(self.key)
         return w is None or w.isEnabled()
@@ -71,7 +77,10 @@ class _Field:
         if self._points():
             return str(self.dialog.values.get(self.key) or "")
         box = self.dialog.boxes.get(self.key)
-        return box.edit.text() if box is not None and hasattr(box, "edit") else ""
+        if box is not None and hasattr(box, "edit"):
+            return box.edit.text()
+        pick = self.dialog.picks.get(self.key)  # a pick's words as shown (Features: "Pad (+1 dependent)")
+        return (pick.toolTip() or pick.text()) if pick is not None else ""
 
     # a points field, as the old PointsField (3D Line's and Picture Scale's clicks in the view write it)
     def _points(self):
@@ -523,7 +532,10 @@ def window_class():
                 fw.FeatureWindow.set_pick_text(self, key, text)
 
         def pick_text(self, key):
-            return self.picks[key].text() if key in self.picks else ""
+            if key not in self.picks:
+                return ""
+            b = self.picks[key]
+            return b.toolTip() or b.text()  # the whole words: a long one is cut with … on the button, whole in its tip
 
         def field_def(self, key):
             return self._fields[key]

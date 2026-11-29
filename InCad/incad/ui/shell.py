@@ -1688,6 +1688,66 @@ class Shell(QtCore.QObject):
                        "follow its changes" % (len(r.value), "" if len(r.value) == 1 else "s", theirs.Label))
         return True
 
+    def zoom_selection(self):
+        """Zoom Selection: the view takes in what is chosen. FreeCAD's own does nothing on a hidden object (a step's or a
+        sketch's row) and says nothing when nothing is chosen (the user: Fit Selection by the cube did nothing)."""
+        import FreeCAD as App
+        import FreeCADGui as Gui
+        sels = Gui.Selection.getSelectionEx("", 0)
+        if not sels:
+            log.report("info", "Select a face, an edge or a step first")
+            return
+        box = App.BoundBox()
+        hidden = False
+        for s in sels:
+            obj = s.Object
+            shape = getattr(obj, "Shape", None)
+            if shape is None or shape.isNull():
+                continue
+            seen = getattr(getattr(obj, "ViewObject", None), "Visibility", True)
+            if s.SubElementNames and seen:
+                continue
+            if not seen:
+                hidden = True
+                try:
+                    box.add(shape.BoundBox)
+                except Exception:
+                    pass
+        try:
+            if not hidden:
+                Gui.SendMsgToActiveView("ViewSelection")
+            elif box.isValid():
+                self._view_box(box)
+        except Exception:
+            log.logger().exception("zoom to selection")
+
+    @staticmethod
+    def _view_box(box):
+        """The camera onto a box of the model, the way it looks now (a hidden object FreeCAD's own zoom skips)."""
+        import FreeCADGui as Gui
+        from pivy import coin
+        view = Gui.ActiveDocument.ActiveView
+        cam = view.getCameraNode()
+        vp = view.getViewer().getSoRenderManager().getViewportRegion()
+        sb = coin.SbBox3f(box.XMin, box.YMin, box.ZMin, box.XMax, box.YMax, box.ZMax)
+        cam.viewBoundingBox(sb, vp.getViewportAspectRatio(), 1.0)
+
+    def _hook_cube_menu(self):
+        """The cube's menu takes InCad's Zoom Selection in place of FreeCAD's Fit Selection (once per menu)."""
+        from incad.qt import QtGui, QtWidgets
+        for m in self.mw.findChildren(QtWidgets.QMenu, "NaviCube_Menu"):
+            if m.property("incad_fit"):
+                continue
+            orig = next((a for a in m.actions() if a.objectName() == "Std_ViewFitSelection"), None)
+            if orig is None:
+                continue
+            ours = (getattr(QtGui, "QAction", None) or QtWidgets.QAction)(orig.icon(), orig.text(), m)
+            ours.setObjectName("InCadFitSelection")
+            ours.triggered.connect(lambda _=False: self.zoom_selection())
+            m.insertAction(orig, ours)
+            m.removeAction(orig)
+            m.setProperty("incad_fit", True)
+
     def show_in_window(self, name):
         """Inventor's Show in Window: the row's faces light up on the solid and the view zooms to them."""
         import FreeCADGui as Gui
@@ -3425,6 +3485,7 @@ class Shell(QtCore.QObject):
                 if self.strip is not None and mdi is not None and obj is mdi.viewport():
                     self.strip.place(mdi.viewport().rect())
                     QtCore.QTimer.singleShot(0, self._raise_overlays)  # QMdiArea re-raises the document window
+                    QtCore.QTimer.singleShot(0, self._hook_cube_menu)  # a new view's cube brings its own menu
                 return False
             if obj is self.mw:
                 if etype == QtCore.QEvent.Close and not self.active:
