@@ -300,7 +300,13 @@ def test_8_sketch_at_the_start_and_sweep_along_the_line():
     d.set_pick("profile", sk.Name)
     d.set_pick("path", ST["poly"])
     harness.pump(1500)
-    _ok(d, "Sweep along the 3D Line")
+    from incad.ui import feature_session
+    was = feature_session.ASK_RISKY  # the line's sharp corners: "Save before building?" (0.18), answered as a user would
+    feature_session.ASK_RISKY = lambda *a: "build"
+    try:
+        _ok(d, "Sweep along the 3D Line")
+    finally:
+        feature_session.ASK_RISKY = was
     sweep = [o for o in body().Group if o.TypeId.startswith("PartDesign::") and "Pipe" in o.TypeId][-1]
     assert "Invalid" not in sweep.State, sweep.getStatusString()
     length = sum(e.Length for e in poly().Shape.Edges)
