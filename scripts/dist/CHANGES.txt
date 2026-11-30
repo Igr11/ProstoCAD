@@ -5,7 +5,7 @@ This build: VERSION
 Newest build first. The build name is the name of the zip file.
 
 
-0.18.5 (unreleased)
+0.18.5
 ----
 - Sketch, Polygon: Sides, Circle, Diameter and Angle in its window change the polygon just drawn (before they only went to the next one); one Undo gives it back as drawn.
 - Sketch, Rotate: what was chosen is turned; before, a turned copy was added and the original stayed.
