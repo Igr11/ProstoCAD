@@ -362,6 +362,10 @@ class FeatureSession(QtCore.QObject):
 
     def start(self):
         doc = self.doc
+        try:  # what was selected before the command: the window's first picks field, made active, cleared the
+            self._preselected = self._selection()  # selection before it was read (Hole: its sketch was asked for
+        except Exception:                          # again, 2026-11-30)
+            self._preselected = None
         if not doc.UndoMode:
             doc.UndoMode = 1
         if doc.HasPendingTransaction:
@@ -555,14 +559,14 @@ class FeatureSession(QtCore.QObject):
     def _apply_preselection(self):
         from incad.features import common
         hook = getattr(self.kind, "preselect", None)
+        pairs = getattr(self, "_preselected", None) or self._selection()
         if hook is not None:
-            for key, text in hook(self._selection()).items():
+            for key, text in hook(pairs).items():
                 self.dialog.set_pick(key, text)
             return
         wanted = getattr(self.kind, "PRESELECT", {})
         if not wanted:
             return
-        pairs = self._selection()
         if getattr(self.kind, "SOLID_PICKS", False):
             pairs = self._onto_solid(pairs)  # edges selected beforehand on a sketch / area: the part's own
         if getattr(self.kind, "FACE_EDGES", False):

@@ -5028,6 +5028,14 @@ class SketchView(TrimTools, SlotTools, PolygonTools, MoveTools, TextTools, Corne
                 # (a slanted line first, a rectangle's side second: the rectangle went flat and Collinear was refused;
                 # a projection second: nothing moved and it was set unheld: the user, 2026-11-29)
                 got = sk.solve(coords, rels + extra, {}, fixed, seeds=list(first | rest))
+            for nx, ny in ((0.01, 0.013), (-0.013, 0.01)):  # a start where it has no slope (a line through the
+                if sound(got):  # circle's centre made Tangent: either way off is as good): from a hair beside it
+                    break
+                moved = rest - fixed or first - fixed
+                near = [(x + nx, y + ny) if k in moved else (x, y) for k, (x, y) in enumerate(coords)]
+                got = sk.solve(near, rels + extra, {}, fixed | first, seeds=list(moved - first) or list(moved))
+                if not sound(got):
+                    got = sk.solve(near, rels + extra, {}, fixed, seeds=list(moved))
             if not sound(got):
                 self._con_prompt("%s: conflict with the other constraints, nothing changed" % name)
                 log.say("constraint refused: conflict", name, items)

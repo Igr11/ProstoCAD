@@ -45,7 +45,33 @@ def profile_faces(shape):
     faces = [f for f in made.Faces if f.Area > 1e-12]
     if not faces or not all(f.isValid() for f in faces):
         raise ValueError("no face can be made of the profile's outlines (lines crossing or ending mid-way)")
-    return faces
+    return _overlaps_merged(faces)
+
+
+def _overlaps_merged(faces):
+    """Outlines that cross each other (two overlapping circles): their faces made one, as the area they cover
+    together. Bullseye left them lying over each other: two overlapping solids, a Join refused, a Cut that took
+    nothing away (2026-11-29)."""
+    if len(faces) < 2:
+        return faces
+    crossing = False
+    for i, a in enumerate(faces):
+        for b in faces[i + 1:]:
+            if a.BoundBox.intersect(b.BoundBox) and a.common(b).Area > 1e-9:
+                crossing = True
+                break
+        if crossing:
+            break
+    if not crossing:
+        return faces
+    try:
+        merged = faces[0].multiFuse(faces[1:]).removeSplitter()
+    except Exception:
+        return faces
+    out = [f for f in merged.Faces if f.Area > 1e-12]
+    if not out or not all(f.isValid() for f in out) or abs(sum(f.Area for f in out) - merged.Area) > 1e-6:
+        return faces
+    return out
 
 
 def _span(shape, origin, d):
@@ -97,12 +123,43 @@ def _offset(wire, x):
     return wires[0]
 
 
+def _apex(wire, x):
+    """Where the outline shrinks to a point exactly at x (a square, a circle, a regular polygon tapered to its end):
+    that point, else None. Just short of x it is a tiny outline round that point; a rectangle comes to a ridge there,
+    not a point, and a profile closing before x does not reach x at all."""
+    if x >= 0:
+        return None
+    try:
+        near = wire.makeOffset2D(x * (1 - 1e-3), 2, False, False, False)
+    except Exception:
+        return None
+    wires = near.Wires if near is not None and not near.isNull() else []
+    if len(wires) != 1 or not wires[0].isClosed():
+        return None
+    box = wires[0].BoundBox
+    if box.DiagonalLength > 1e-2 * abs(x):
+        return None
+    return box.Center
+
+
 def _loft(wire, x, v):
-    """The ruled solid from `wire` to its offset by x moved by v."""
-    far = _offset(wire, x)
-    far.translate(v)
-    made = Part.makeLoft([wire, far], True, True)
-    solid = made.Solids[0] if made.Solids else Part.Solid(Part.Shell(made.Faces))
+    """The ruled solid from `wire` to its offset by x moved by v; to a point when the taper closes the outline
+    exactly at the end (a pyramid, a cone: the user, 2026-11-29)."""
+    try:
+        far = _offset(wire, x)
+    except ValueError:
+        apex = _apex(wire, x)
+        if apex is None:
+            raise
+        far = Part.Vertex(apex + v)
+    else:
+        far.translate(v)
+    try:
+        made = Part.makeLoft([wire, far], True, True)
+        solid = made.Solids[0] if made.Solids else Part.Solid(Part.Shell(made.Faces))
+    except Exception:  # the outline came down to a ridge (a rectangle), not a point: no loft is made to a line
+        raise ValueError("the taper closes the profile into a ridge at the end: make the taper or the extrusion a "
+                         "little smaller")
     if solid.Volume < 0:
         solid.reverse()
     return solid

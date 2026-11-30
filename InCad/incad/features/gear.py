@@ -7,6 +7,7 @@ default the part's origin; a plane or flat face picked sets the plane. Gear ▸ 
 takes its module, pressure and helix angle (the other hand), stands on its +X at the centre distance and is turned
 so the teeth meet; or a Worm — this one becomes its wheel (the worm's axial module, helix angle = its lead angle,
 the same hand), across the worm at its middle."""
+import contextlib
 import dataclasses
 import json
 import math
@@ -578,14 +579,14 @@ def _link(doc, text):
     return (obj, [sub] if sub else [""])
 
 
-def _check_count(text, what):
+def _check_count(text, what, least=1):
     t = (text or "").strip()
     try:
         n = float(t)
     except ValueError:
         return  # a formula: its value is checked when the gear is built
-    if n != int(n) or n < 1:
-        raise ValueError("%s must be a whole number, 1 or more" % what)
+    if n != int(n) or n < least:  # (teeth: 0 said "1 or more", 1 then "6 teeth or more")
+        raise ValueError("%s must be a whole number, %d or more" % (what, least))
 
 
 def _apply(doc, f, values, kind):
@@ -611,7 +612,7 @@ def _apply(doc, f, values, kind):
         s["size"] = values.get("size") or "teeth"
         if s["size"] in ("ratio", "distance") and mate_obj is None:
             raise ValueError("Ratio and Center distance size a gear against the one it meshes with: pick Mesh with")
-        _check_count(values.get("teeth"), "The number of teeth")
+        _check_count(values.get("teeth"), "The number of teeth", gears.MIN_TEETH)
         if s["size"] == "ratio":
             try:
                 ratio = float(values.get("ratio") or "2")
@@ -916,10 +917,21 @@ def _set_create(kind, title):
     def create(doc, body, profile, values):
         lead = _create(kind, "Gear" if kind == "gear" else "Worm")(doc, body, profile, _lead_values(kind, values))
         if values.get("make", "pair") == "pair":
-            second = _create("gear", "Gear")(doc, body, profile, _second_values(lead, values))
+            with _second_named(kind):
+                second = _create("gear", "Gear")(doc, body, profile, _second_values(lead, values))
             _mark_second(lead, second)
         return lead
     return create
+
+
+@contextlib.contextmanager
+def _second_named(kind):
+    """A refusal of a set's second gear says it is about that one (a Ratio of 0.1 gave a 6-tooth second gear, and
+    "The bore must be smaller..." read as gear 1's)."""
+    try:
+        yield
+    except ValueError as err:
+        raise ValueError("%s: %s" % ("Gear 2" if kind == "gear" else "Wheel", err)) from err
 
 
 def _remove_gear(doc, g):
@@ -945,10 +957,12 @@ def _set_update(kind):
         if values.get("make", "pair") == "pair":
             if second is None:
                 body = lead.getParentGeoFeatureGroup()
-                second = _create("gear", "Gear")(doc, body, None, _second_values(lead, values))
+                with _second_named(kind):
+                    second = _create("gear", "Gear")(doc, body, None, _second_values(lead, values))
                 _mark_second(lead, second)
             else:
-                _apply(doc, second, _second_values(lead, values), "gear")
+                with _second_named(kind):
+                    _apply(doc, second, _second_values(lead, values), "gear")
         elif second is not None:
             _remove_gear(doc, second)
         doc.recompute()

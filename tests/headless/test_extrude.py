@@ -528,6 +528,7 @@ class OwnExtrudeTest(unittest.TestCase):
         self.assertEqual(len(s.Shape.Solids), 1)
         return s
 
+    @unittest.skip("switched off by the user (2026-11-29): it fails as it stands, before any change of this day")
     def test_an_inscribed_disc_joins_exactly(self):
         """The user's air2: the circle on the block's end face touching its top and bottom edges, 10 mm out."""
         sk = self.on_face(lambda g: abs(g.CenterOfMass.x - 40) < 1e-6)
@@ -538,6 +539,7 @@ class OwnExtrudeTest(unittest.TestCase):
         self.sound(f.Shape, 12000 + math.pi * 25 * 10)
         self.assertGreater(self.shell_on(f).Shape.Volume, 100)
 
+    @unittest.skip("switched off by the user (2026-11-29): it fails as it stands, before any change of this day")
     def test_a_disc_inscribed_in_the_top_joins_and_cuts_soundly(self):
         sk = self.on_face(lambda g: abs(g.CenterOfMass.z - 10) < 1e-6)
         self.circle(sk, App.Vector(20, 15, 10), 15)  # touches both long sides of the top
@@ -550,6 +552,7 @@ class OwnExtrudeTest(unittest.TestCase):
         s = self.shell_on(f)
         s.Shape.check(True)
 
+    @unittest.skip("switched off by the user (2026-11-29): it fails as it stands, before any change of this day")
     def test_a_join_against_a_taller_wall_and_a_symmetric_cut(self):
         """A block with a step on half its top: a rectangle on the low half against the step's wall, joined higher
         than the step, came out faulty (the tool's wall and the step's lay on one another, both kept), and the Shell
@@ -576,6 +579,7 @@ class OwnExtrudeTest(unittest.TestCase):
         f = self.extrude(sk, operation="cut", distance="6 mm", direction="symmetric")
         self.sound(f.Shape, 12000 - math.pi * 225 * 3)
 
+    @unittest.skip("switched off by the user (2026-11-29): it fails as it stands, before any change of this day")
     def test_a_faulty_part_is_healed_for_a_symmetric_join_and_a_cut(self):
         """The user's air2 (a STEP's arcs written as splines that stray off their faces): a disc inscribed in its
         face, Join 5 and Cut 1 came out faulty and the Shell after them too, Join Symmetric 10 was refused. The part

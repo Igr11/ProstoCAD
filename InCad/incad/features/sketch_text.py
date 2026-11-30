@@ -351,6 +351,13 @@ def _apply(doc, f, sk, values):
         raise ValueError("Click a line of a box (four lines) for the text, or draw one with Text")
     if mode == "curve" and curve is None:
         raise ValueError("Click a line, arc, circle or curve of the sketch for the text to run along")
+    if not values.get("fit") and mode == "box" or mode == "curve":  # (0 or below: a Text of no letters, kept silently)
+        try:
+            low = App.Units.Quantity(values.get("size") or "5 mm").Value <= 0
+        except Exception:  # a formula: its value is known on recompute
+            low = False
+        if low:
+            raise ValueError("Give the text a size above zero")
     family = values.get("font") or st.DEFAULT_FAMILY
     if family not in st.fonts():
         raise ValueError("The font %s is not installed on this computer" % family)

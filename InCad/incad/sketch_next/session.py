@@ -882,8 +882,10 @@ class Session(Windows, Menu, Project):
         if cmd == "view.zoom_all":
             return self.zoom_all()
         if cmd == "edit.undo":
-            if self.fresh and self._unchanged() and not v.tool:  # a new sketch back as it was made: Undo takes the
-                return self.cancel(taken_away=True)  # sketch away too, as the old program's Undo takes back its "New Sketch"
+            if self.fresh and self._unchanged() and not v.tool and not v.steps:  # a new sketch back as it was made:
+                # Undo takes the sketch away too, as the old program's Undo takes back its "New Sketch" (only with nothing
+                # left to undo in it: a line drawn and trimmed away left it empty, and Undo closed the sketch)
+                return self.cancel(taken_away=True)
             return v.undo()
         if cmd == "edit.redo":
             if getattr(self, "reopened", False) and not v.redo_steps and not v.tool \

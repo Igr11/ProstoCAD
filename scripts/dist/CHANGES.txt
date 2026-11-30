@@ -26,6 +26,31 @@ Newest build first. The build name is the name of the zip file.
 - Sketch: Zoom All takes in the whole sketch; before, it went by the part and the planes alone and left the drawing cut off.
 - Sketch, Finish: a sketch drawn past the view it comes back to is shown whole.
 - Snap Fit: a line on the edge of a thin wall that slants just under the rim (a shell after a chamfer or fillet) is taken as on the wall; before, it was refused with "draw each line on the top of a wall".
+- Sketch, Circular Pattern: after the shapes are clicked the window goes on to the centre and takes the click there; before, it stayed on the shapes and no copies were made.
+- Move Face To with Smart: a pocket's floor moved up to the top it is cut in fills the pocket; before, it was refused with "a neighbouring face would vanish".
+- Sketch, Tangent: a line lying across a circle's centre is made tangent; before, it was refused as a conflict.
+- Sketch: Undo after a Trim that took away the only line takes back the Trim; before, it closed the whole new sketch.
+- Extrude: outlines that cross each other (two overlapping circles) make one solid of the area they cover together; before, two solids lay through each other, a Join was refused and a Cut took nothing away.
+- Extrude with a taper that closes the outline exactly at the end makes a pyramid (a cone from a circle); before, it was refused. One that closes into a ridge (a rectangle) says so in plain words.
+- Thread with a Distance longer than its face up to a shoulder is refused with words; before, the shaft was all but cut away. A Distance too short to reach the face is refused too; before, nothing was cut.
+- Coil: a pitch at or under the profile's height along the axis is refused (the turns would touch or overlap); before, a solid lying through itself was made.
+- Rectangular / Circular Pattern: copies lying into each other are joined two by two first: 400 of them take about half a minute; before, over ten minutes.
+- Cut or Hole that cuts the part into separate pieces: a warning at OK, the cut kept; before, nothing was said.
+- Boolean: a Cut that splits the part into pieces, or whose tool misses the part, and a Join lying apart from the part warn at OK; before, nothing was said.
+- Sweep, Loft and Coil lying apart from the part warn at OK that they stay a separate piece in the Solid.
+- Emboss with a depth of 0 or below is refused; before, nothing was made, silently.
+- Spur Gears and Worm Gear: a refusal about the second gear says "Gear 2" (or "Wheel"); 0 teeth says 6 or more are needed.
+- Work Axis through the same point twice says to pick two different points; before, an unreadable kernel message.
+- Assembly: the same constraint made a second time (same kind, the same two picks, the same values) is refused; before, a second copy was made.
+- Lip / Groove finds its rim again after the box is made taller or lower; before, it said "The rim face is gone" and the change was refused.
+- Hole, Boss, Snap Fit and Lip / Groove take the sketch (or rim face) selected before the command; before, the window asked for it again.
+- Thread with an offset as long as its face or longer is refused; before, it cut past the face's end. A custom flank angle of 0 says so in words; before, "float division by zero".
+- Parameters: a formula that is no number (10 mm / 0) is refused; before, the program stayed at full load for good. An angle typed for a length (or a length for an angle) is refused; before, "30 deg" made a 30 mm Extrude. Renaming a value to its own name does nothing; before, an error.
+- Sketch dimension divided by zero is refused with words.
+- Text with a size of 0 or below is refused; before, a Text with no letters was kept.
+- Lip / Groove as wide as the rim or wider is refused; before, a groove took the whole top of the wall away. Parts saved before open as they were.
+- Hole of depth 0: the message says to give it a depth above zero.
+- Fillet: an edge that runs into an earlier fillet of the same or a larger radius (the top edges rounded, then the upright ones) is refused with the order that works: the upright edges first, from the larger radius to the smaller; before, it said to use a smaller radius. The manual's Fillet section says the same.
 
 0.18.4
 ----

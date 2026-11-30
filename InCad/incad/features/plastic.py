@@ -249,20 +249,27 @@ def _plane_of(face):
 
 
 def find_rim(shape, normal, offset, centre):
-    """The flat face of `shape` in the stored plane whose outer edge's middle is nearest the stored one."""
-    best = None
+    """The flat face of `shape` in the stored plane whose outer edge's middle is nearest the stored one. None in
+    that plane (an earlier step made the box taller or lower: the user's rim then was "gone", 2026-11-30): the
+    nearest rim facing the same way, a face with a hole (a shelled box's rim) before one without."""
+    best, moved = None, None
     for face in shape.Faces:
         if face.Surface.TypeId != "Part::GeomPlane":
             continue
         n, off, c = _plane_of(face)
-        if n.dot(normal) < 1 - 1e-6 or abs(off - offset) > 1e-4:
+        if n.dot(normal) < 1 - 1e-6:
             continue
         dist = (c - centre).Length
-        if best is None or dist < best[0]:
-            best = (dist, face)
-    if best is None:
+        if abs(off - offset) <= 1e-4:
+            if best is None or dist < best[0]:
+                best = (dist, face)
+            continue
+        key = (len(face.Wires) < 2, abs(off - offset) + 1e-3 * dist)
+        if moved is None or key < moved[0]:
+            moved = (key, face)
+    if best is None and moved is None:
         raise ValueError("The rim face is gone: pick it again")
-    return best[1]
+    return best[1] if best is not None else moved[1]
 
 
 def _band(face, edge, width):
@@ -281,6 +288,19 @@ def _band(face, edge, width):
         return band
     outer = Part.Face(face.OuterWire)
     return outer.cut(offset2d.offset2d(outer, -width, 2, False, False))
+
+
+def _narrower_than_rim(face, band, kind):
+    """A lip or groove as wide as the rim or wider: a groove took the whole top of the wall away, a lip hung past it
+    into the air (2026-11-29)."""
+    try:
+        past = band.cut(face).Area
+        left = face.Area - band.common(face).Area
+    except Exception:
+        return
+    if past > 1e-6 or left < 1e-6:
+        raise ValueError("Lip / Groove: the %s is as wide as the rim or wider: make it narrower than the wall%s"
+                         % (kind, " (the clearance counts too)" if kind == "groove" else ""))
 
 
 def lip_solid(face, values):
@@ -527,6 +547,27 @@ def _apply(doc, f, values, kind):
     for key, prop in _VALUES[kind].items():
         default = next(x.default for x in _FIELDS[kind] if x.key == key)
         value_param(doc, f, prop, (values.get(key) or default).strip(), "length")
+    if kind == "lip":
+        _lip_fits(f, values)
+
+
+def _lip_fits(f, values):
+    """At OK only (a part saved before opens as it was): the lip or groove narrower than the rim."""
+    def mm(key, default):
+        try:
+            return App.Units.Quantity(str(values.get(key) or default)).getValueAs("mm").Value
+        except Exception:
+            return None
+    w, c = mm("width", "1 mm"), mm("clearance", "0.2 mm")
+    base = getattr(f, "BaseFeature", None)
+    if w is None or c is None or w <= 0 or base is None or base.Shape.isNull():
+        return
+    try:
+        face = find_rim(base.Shape, V(f.RimNormal), f.RimOffset, V(f.RimCentre))
+    except ValueError:
+        return
+    kind = values.get("type") or "lip"
+    _narrower_than_rim(face, _band(face, values.get("edge") or "inside", w + c if kind == "groove" else w), kind)
 
 
 _NAMES = {"boss": "Boss", "snap_fit": "SnapFit", "lip": "Lip"}
@@ -599,7 +640,10 @@ def _namespace(kind):
         __name__="incad.features.%s" % kind, TITLE=TITLES[kind], ICON=kind, TYPES=TYPES, NEEDS_PROFILE=False,
         PROPS=dict(_VALUES[kind]), FIELDS=_FIELDS[kind], claims=lambda f, k=kind: is_plastic(f, k),
         defaults=_defaults(kind), create=_create(kind), read=_read(kind), update=_update(kind), _pad_of=lambda f: f,
-        info=_INFO.get(kind, lambda values: ""), unavailable=_UNAVAILABLE.get(kind))
+        info=_INFO.get(kind, lambda values: ""), unavailable=_UNAVAILABLE.get(kind),
+        # a sketch (a rim face) selected before the command fills the field, as Split's and Shell's do (2026-11-30:
+        # it was left out, the window asked for it again)
+        PRESELECT={"face": "face"} if kind == "lip" else {"sketch": "sketch"})
 
 
 _INFO = {  # under the fields: where its sketch goes (the user: "it is unclear how to put the line on the sketch")

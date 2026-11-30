@@ -642,6 +642,8 @@ def _axis_apply(doc, body, f, values):
         items = [i.strip() for i in (values.get("points") or "").split(",") if i.strip()]
         if len(items) != 2:
             raise ValueError("Pick two points")
+        if items[0] == items[1]:  # (the kernel said "Unknown C++ exception")
+            raise ValueError("Pick two different points")
         if not any(i.startswith("@") for i in items):
             _attach(doc, f, _all(doc, ",".join(items)), "TwoPointLine")  # corners: it follows them
         else:

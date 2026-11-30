@@ -494,6 +494,43 @@ def _coil_apply(doc, f, values):
     f.LeftHanded = values.get("hand") == "left"
     value_param(doc, f, "Pitch", values.get("pitch") or "5 mm", "length")
     value_param(doc, f, "Height", values.get("height") or "20 mm", "length")
+    _coil_turns_apart(f)
+
+
+def _coil_turns_apart(f):
+    """The turns must not touch: a pitch at or under the profile's height along the axis made a solid lying through
+    itself that OCC still called valid (a 2 mm circle, pitch 1.9: the volume as if the turns did not overlap,
+    2026-11-29)."""
+    import FreeCAD as App
+    expr = dict(f.ExpressionEngine).get("Pitch")
+    try:
+        pitch = f.evalExpression(expr).Value if expr else f.Pitch.Value
+    except Exception:
+        return
+    prof = _profile(f)
+    axis = f.ReferenceAxis
+    if prof is None or not axis or axis[0] is None or prof.Shape.isNull() or pitch <= 0:
+        return
+    obj, subs = axis[0], axis[1]
+    try:
+        if subs and subs[0]:
+            edge = obj.Shape.getElement(subs[0])
+            a, b = edge.Vertexes[0].Point, edge.Vertexes[-1].Point
+            d = b - a
+        else:
+            d = obj.getGlobalPlacement().Rotation.multVec(App.Vector(1, 0, 0))
+        if d.Length < 1e-9:
+            return
+        d.normalize()
+        turned = prof.Shape.copy()
+        turned.transformShape(App.Placement(App.Vector(), App.Rotation(d, App.Vector(0, 0, 1))).toMatrix(), True)
+        box = turned.optimalBoundingBox()  # exact for a circle (points along it fell short: 1.999 for 2)
+    except Exception:
+        return
+    tall = box.ZLength
+    if pitch <= tall + 1e-6:
+        raise ValueError("The coil's turns would touch or overlap: make the pitch larger than the profile is high "
+                         "along the axis (%g mm)" % round(tall, 3))
 
 
 def _coil_create(doc, body, profile, values):

@@ -39,6 +39,9 @@ class Windows:
         v.corner_open.connect(self._corner_edit_open)
         v.pattern_open.connect(self._pattern_edit)
         v.pattern_changed.connect(self._pattern_words)
+        # the window goes on to the next field by itself (Circular Pattern: the shapes, then the centre), as the new
+        # program's main.py; unheard here, the centre was never taken (the user, 2026-11-29)
+        v.pattern_step.connect(lambda key: self.feature is not None and self.feature.activate(key))
         v.corner_moved.connect(self._corner_edit_window)
         v.corner_quit.connect(self._corner_edit_done)
         v.stopped.connect(self._poly_draw_end)

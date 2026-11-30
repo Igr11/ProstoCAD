@@ -180,6 +180,8 @@ def spec(std, size, custom=None):
                 raise ValueError("A semicircle this deep is wider than the pitch: make the depth at most half the pitch")
             return ThreadSpec(std, size or "Custom", major, p, 0.0, depth, depth, 0.0, 0.0, shape="semicircle",
                               radius=depth)
+        if not 0 < angle < 180:  # (0 gave "float division by zero", 2026-11-30)
+            raise ValueError("The flank angle must be more than 0° and less than 180°")
         slack = p - 2 * depth * math.tan(math.radians(angle / 2))
         if slack < 0:
             raise ValueError("That depth is too large for this pitch and flank angle")

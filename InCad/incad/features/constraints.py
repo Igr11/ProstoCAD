@@ -587,6 +587,7 @@ def _make(spec):
     def create(doc, body, profile, values):
         import JointObject
         from incad.core import assembly
+        _already_there(doc, values)
         _moving_refs(doc, values)
         before = _placements(doc)
         unmet = _unmet(doc)
@@ -612,6 +613,24 @@ def _make(spec):
             _solve(doc)
             raise
         return j
+
+    def _already_there(doc, values):
+        """The same constraint made again (its kind, the same two picks either way round, the same values) was a
+        second copy, silently (the user, 2026-11-30: refuse it)."""
+        from incad.core import assembly
+        flat = lambda v: str(v if v is not None else "").replace(" ", "")
+        picks = {flat(values.get("first")), flat(values.get("second"))}
+        rest = [k for k in ("offset", "angle", "flip") if k in values]
+        for o in assembly.joints(doc):
+            if not spec.claims(o):
+                continue
+            try:
+                had = read(doc, o)
+            except Exception:  # a pick that is gone: not the same
+                continue
+            if {flat(had.get("first")), flat(had.get("second"))} == picks and \
+                    all(flat(had.get(k)) == flat(values.get(k)) for k in rest):
+                raise ValueError("This %s is already there (%s): it would be a second copy" % (spec.TITLE, o.Label))
 
     def read(doc, j):
         from incad.core import model

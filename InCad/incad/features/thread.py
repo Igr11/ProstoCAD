@@ -428,6 +428,9 @@ def _build(doc, body, f, values):
         values = dict(values, start_face=_start_face_on(doc, f, obj, values.get("start_face")))
     internal, radius, edge, face_len, to_other, start_free, end_free, end_round = _geometry(
         obj, face, bool(values.get("flip")), _plane_of(doc, values.get("start_face")))
+    if _mm(values.get("offset"), 0.0) >= face_len - 1e-6:  # (Full length then cut a pitch past the face's end)
+        raise ValueError("The offset is as long as the face or longer (%g mm): nothing is left to thread" %
+                         round(face_len, 3))
     clearance = _mm(values.get("clearance"), 0.2)
     grow = values.get("build") == "grow"
     spec = _spec(values, 2 * radius, internal, clearance, grow)
@@ -470,6 +473,14 @@ def _build(doc, body, f, values):
         f.Height = max(face_len - offset - lead + tail, spec.pitch)
     expr = dict(f.ExpressionEngine).get("Height")
     height = f.evalExpression(expr).Value if expr else f.Height.Value
+    if values.get("length_mode") == "distance" and not end_free and height > face_len - offset - lead + tail + 1e-6:
+        # past a closed end (a shoulder, the part it stands on) the helix cut on into that material: OCC made a
+        # "valid" solid of a wrong volume, the shaft all but gone (2026-11-29)
+        raise ValueError("The thread is longer than its face (%s mm from where it starts): make it shorter or "
+                         "choose Full length" % ("%g" % round(face_len - offset, 3)))
+    if values.get("length_mode") == "distance" and offset + lead + height <= offset + half:
+        # a free start begins a pitch out in the air: a length under that cut nothing, and OK said nothing
+        raise ValueError("The thread is too short to reach the face: make it at least %g mm" % (2 * spec.pitch))
     _remove_helpers(doc, body, f, "ends")  # (0.14 trimmed grown teeth at the ends)
     _, reaches = _prep(doc, body, f, obj, edge, radius, hole, sign, offset + lead, offset + lead + height,
                        face_len, start_free, end_free, internal, spec.pitch)

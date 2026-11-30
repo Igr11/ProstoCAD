@@ -45,6 +45,7 @@ _RAW = (
     ("Must not intersect sketch", "What it goes to lies in the sketch's own plane: pick a face or point off it"),
     ("cannot determine type of null shape",
      "The shape can't be built on this face (a free-form face): try a flat or round face, or a smaller depth"),
+    ("Invalid hole depth", "Give the hole a depth above zero"),
     ("Unsupported geometry type to get reference axis",
      "Pick a straight line, an edge or an axis for the axis (a round face is not taken)"),
 )
@@ -264,13 +265,37 @@ def changing_values(doc, obj):
         o.purgeTouched()
 
 
+def _finite(obj, expr, name, text, unit_kind=None):
+    """A formula whose value is no number (10 mm / 0: infinite) is refused before it is set: an Extrude infinitely
+    long held the program at full load for good (2026-11-30). With `unit_kind`: an angle where a length is wanted
+    (or a length where an angle is) is refused too: '30 deg' made an Extrude 30 mm long."""
+    import math
+    try:
+        q = obj.evalExpression(expr)
+    except Exception:
+        return  # (FreeCAD says what is wrong with it when it is set)
+    v = getattr(q, "Value", q)
+    if isinstance(v, (int, float)) and not math.isfinite(v):
+        raise ValueError("%r is not a number (a division by zero?)" % text)
+    unit = getattr(q, "Unit", None)
+    if unit is None or unit_kind not in ("length", "angle"):
+        return
+    length, angle = App.Units.Quantity("1 mm").Unit, App.Units.Quantity("1 deg").Unit
+    if unit_kind == "length" and unit == angle:
+        raise ValueError("%r is an angle: a length is wanted here" % text)
+    if unit_kind == "angle" and unit == length:
+        raise ValueError("%r is a length: an angle is wanted here" % text)
+
+
 def new_feature_parameter(doc, text, unit_kind="length", base=None):
     obj = _model_obj(doc, create=True)
     name = named_parameter(doc, base) if base else claim_name(doc)
     with changing_values(doc, obj):  # a new value: nothing uses it yet, nothing else recomputes for it
         obj.addProperty("App::PropertyQuantity", name, _GROUP)
         try:
-            obj.setExpression(name, to_expression(doc, _formula_units(doc, _with_unit(doc, text, unit_kind), unit_kind)))
+            expr = to_expression(doc, _formula_units(doc, _with_unit(doc, text, unit_kind), unit_kind))
+            _finite(obj, expr, name, text, unit_kind)
+            obj.setExpression(name, expr)
         except Exception as e:
             obj.removeProperty(name)
             raise ValueError("Invalid value %r: %s" % (text, e))
@@ -379,7 +404,9 @@ def set_model_parameter(doc, name, text, everything=True):
     with changing_values(doc, obj):  # only what uses this value recomputes after it
         try:
             kind = _unit_kind(obj, name)
-            obj.setExpression(name, to_expression(doc, _formula_units(doc, _with_unit(doc, text, kind), kind)))
+            expr = to_expression(doc, _formula_units(doc, _with_unit(doc, text, kind), kind))
+            _finite(obj, expr, name, text, kind)
+            obj.setExpression(name, expr)
         except Exception as e:
             raise ValueError("%s: %s" % (name, friendly(str(e))))
     if everything:
@@ -403,6 +430,8 @@ def rename_model_parameter(doc, old, new):
         raise ValueError("%r is a unit symbol; choose another name" % new)
     if new != old and new in used_names(doc):
         raise ValueError("%r is already used" % new)
+    if new == old:  # nothing to do (FreeCAD said "Property ... already exists")
+        return
     kind = _unit_kind(obj, old)
     obj.renameProperty(old, new)
     _remember_kind(obj, new, kind)

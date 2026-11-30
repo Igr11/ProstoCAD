@@ -301,6 +301,9 @@ def _set_value(doc, sk, index, name, path, text, everything):
     except Exception:
         quantity = None
     if quantity is not None:
+        import math
+        if not math.isfinite(quantity.Value):  # (10 mm / 0: infinite, 2026-11-30)
+            raise ValueError("%s: %r is not a number (a division by zero?)" % (name, text))
         if quantity.Unit == App.Units.Quantity("1").Unit:  # a plain number: the part's length unit or degrees
             unit = "deg" if sk.Constraints[index].Type == "Angle" else (document.part_units(doc) or "mm")
             quantity = App.Units.Quantity("%s %s" % (quantity.Value, unit))
@@ -313,7 +316,9 @@ def _set_value(doc, sk, index, name, path, text, everything):
         try:
             from incad.core import model
             unit = "deg" if sk.Constraints[index].Type == "Angle" else (document.part_units(doc) or "mm")
-            sk.setExpression(path, to_expression(doc, model.with_units(text, unit)))
+            expr = to_expression(doc, model.with_units(text, unit))
+            model._finite(sk, expr, name, text)
+            sk.setExpression(path, expr)
         except Exception as e:
             from incad.core import model
             raise ValueError("%s: %s" % (name, model.friendly(str(e))))

@@ -885,6 +885,7 @@ Chamfer).</p></div>
 <p>The edges must be on the current shape of the part. A click on an edge takes its whole smooth chain (a slot's
 lines and arcs, a ring in pieces); a click on a <b>face</b> takes all its edges, and a second click on it takes them off.
 While you pick, the part shows as it is and the result is drawn over it as orange outlines.</p>
+<p><b>Order of fillets.</b> Round the upright edges first, then the edges round the top and the bottom, and go from the larger radius to the smaller. An edge that runs into an earlier fillet of the same or a larger radius can't be rounded (the window says so); rounded in this order, the same edges work.</p>
 
 <div class="keep"><h2>6.6 Shell</h2>
 <p><span class="path">3D Model ▸ Modify ▸ Shell</span> hollows the part.</p></div>

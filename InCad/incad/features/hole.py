@@ -10,6 +10,7 @@ TITLE = "Hole"
 ICON = "hole"
 TYPES = ("PartDesign::Hole",)
 NEEDS_PROFILE = False
+PRESELECT = {"sketch": "sketch"}  # a sketch selected before the command fills the field (it was asked for again)
 PROPS = {"diameter": "Diameter", "depth": "Depth", "cbore_diameter": "HoleCutDiameter",
          "cbore_depth": "HoleCutDepth", "csink_diameter": "HoleCutDiameter", "csink_angle": "HoleCutCountersinkAngle",
          "spot_diameter": "HoleCutDiameter", "spot_depth": "HoleCutDepth"}

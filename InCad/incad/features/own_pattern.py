@@ -242,7 +242,7 @@ def build(f):
         src = source_shape(f)
         copies = [placed(src, pl) for pl in moved]
         shape, touches = (copies[0], False) if len(copies) == 1 else \
-            _boolean(copies[0], copies[1:], False, _many(src), (_volume(src) or 0.0) * (len(copies) - 1))
+            _boolean(copies[0], _grouped(copies[1:]), False, _many(src), (_volume(src) or 0.0) * (len(copies) - 1))
         return _in_own_frame(f, _finished(f, shape, copies[0], touches))
     base = _base(f)
     if not moved:
@@ -265,8 +265,46 @@ def build(f):
                 steps.append([cut, copies, (_volume(t) or 0.0) * len(copies)])
     shape = base
     for cut, copies, vt in steps:
-        shape, touches = _boolean(shape, copies, cut, many, vt)
+        shape, touches = _boolean(shape, _grouped(copies), cut, many, vt)
     return _finished(f, shape, base, touches)
+
+
+GROUP_FROM = 8  # copies: from this many, ones lying into each other are joined among themselves first
+
+
+def _overlapping(copies):
+    """Do some copies lie into each other (their boxes overlap by more than a touch)?"""
+    boxes = [c.BoundBox for c in copies]
+    for i, a in enumerate(boxes):
+        for b in boxes[i + 1:]:
+            if min(a.XMax, b.XMax) - max(a.XMin, b.XMin) > 1e-6 and min(a.YMax, b.YMax) - max(a.YMin, b.YMin) > 1e-6 \
+                    and min(a.ZMax, b.ZMax) - max(a.ZMin, b.ZMin) > 1e-6:
+                return True
+    return False
+
+
+def _grouped(copies):
+    """Copies lying into each other joined two by two, then the pairs two by two, into one shape: the kernel's one
+    Boolean of them all grew far faster than their number (pegs round an axis, 200 into each other: 124 s; this way
+    7 s, 400 in 19 s; the user: "10 minutes is an epic fail", 2026-11-29). Copies apart stay as they are: there the
+    one Boolean is quickest (100 apart: 0.17 s). Where a pair can't be joined the copies go as they were."""
+    if len(copies) < GROUP_FROM or not _overlapping(copies):
+        return copies
+    shapes = list(copies)
+    try:
+        while len(shapes) > 1:
+            nxt = []
+            for i in range(0, len(shapes) - 1, 2):
+                got = shapes[i].fuse(shapes[i + 1]).removeSplitter()
+                if got.isNull() or not got.Solids:
+                    return copies
+                nxt.append(got)
+            if len(shapes) % 2:
+                nxt.append(shapes[-1])
+            shapes = nxt
+    except Exception:
+        return copies
+    return shapes
 
 
 def _many(shape):

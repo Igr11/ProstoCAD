@@ -74,6 +74,37 @@ def _valid(obj, shape, checked=None):
     return ok
 
 
+def _into_earlier_fillet(obj):
+    """A Fillet the kernel refused, one of whose edges ends on a round face of an earlier fillet (top edges rounded R1,
+    then the upright edges R1 or R2: the kernel can't run a round into an earlier one of the same or a larger radius;
+    the other order builds): the advice in words, '' else. Read only after a failure, so nothing is built
+    differently."""
+    try:
+        import Part
+        base, subs = obj.Base[0], obj.Base[1]
+        earlier, f = False, getattr(obj, "BaseFeature", None)
+        while f is not None and not earlier:
+            earlier = f.TypeId == "PartDesign::Fillet"
+            f = getattr(f, "BaseFeature", None)
+        if not earlier:
+            return ""
+        shape = base.Shape
+        for sub in subs:
+            if not sub.startswith("Edge"):
+                continue
+            edge = shape.getElement(sub)
+            own = shape.ancestorsOfType(edge, Part.Face)
+            for v in edge.Vertexes:
+                for face in shape.ancestorsOfType(v, Part.Face):
+                    if any(face.isSame(o) for o in own) or face.Surface.TypeId == "Part::GeomPlane":
+                        continue
+                    return ("%s: an edge runs into an earlier fillet, and the kernel can't round it there. Fillet the "
+                            "upright edges first, and go from the larger radius to the smaller" % obj.Label)
+    except Exception:  # noqa: BLE001 (only words: the plain refusal stays)
+        return ""
+    return ""
+
+
 def _broken(obj, check_shape, deep=True, checked=None):
     """Reason text if obj failed to compute or (check_shape) has invalid PartDesign geometry, else ''. deep=False
     leaves out the full geometry check (isValid: 0.6 s on a big threaded part, 2 s on a slow PC, every preview);
@@ -99,6 +130,10 @@ def _broken(obj, check_shape, deep=True, checked=None):
                         "back)" % obj.Label)
             return ("%s: FreeCAD couldn't hollow this shape. Try a smaller thickness, or make the Shell earlier "
                     "in the tree, before fillets and chamfers" % obj.Label)
+        if obj.TypeId == "PartDesign::Fillet":
+            why = _into_earlier_fillet(obj)
+            if why:
+                return why
         if "not closed" in status.lower() or "open wire" in status.lower():
             loose = loose_piece(obj)
             if loose:
@@ -228,6 +263,59 @@ _EDGES = ("PartDesign::Fillet", "PartDesign::Chamfer")
 MANY_FACES = 3000  # more: the full check (about 0.4 s a thousand faces) is left out at OK
 
 
+def _cuts_nothing(obj, shape):
+    """A cut whose result is its base unchanged (cheap first: the same number of faces, then the volume)."""
+    base = getattr(obj, "BaseFeature", None)
+    bshape = getattr(base, "Shape", None)
+    if bshape is None or bshape.isNull() or not bshape.Solids or len(bshape.Faces) != len(shape.Faces):
+        return False
+    try:
+        return abs(bshape.Volume - shape.Volume) < 1e-6 * max(1.0, bshape.Volume)
+    except Exception:
+        return False
+
+
+def _split_by_cut(obj, shape, base):
+    """A cut that leaves the part in more pieces than it had: they stay in one Solid, silently (the user, 2026-11-30:
+    warn) - said, the cut kept."""
+    if obj.TypeId not in _CUTS and not _boolean(obj, "Cut"):
+        return ""
+    try:
+        before = len(base.Solids) if base is not None and not base.isNull() else 0
+        after = len(shape.Solids)
+    except Exception:
+        return ""
+    if before == 0 or after <= before:
+        return ""
+    return ("%s cuts the part into %d separate pieces in one Solid (a Shell then fails on it): split it with Split "
+            "if that is meant" % (obj.Label, after))
+
+
+def _boolean(obj, kind):
+    return obj.TypeId == "PartDesign::Boolean" and getattr(obj, "Type", "") == kind
+
+
+_ADDED = ("PartDesign::Pad", "PartDesign::AdditivePipe", "PartDesign::AdditiveLoft", "PartDesign::AdditiveHelix")
+
+
+def _apart_or_idle(obj, shape, base):
+    """A Boolean Cut whose tool misses the part (it cut nothing), or a join (a Boolean Join, a Sweep, Loft or Coil)
+    lying apart from the part, a separate piece in its Solid: both were kept silently (2026-11-30) - said, kept."""
+    if _boolean(obj, "Cut") and _cuts_nothing(obj, shape):
+        return ("%s cuts nothing: the tool doesn't reach into the part. Move the tool into the part" % obj.Label)
+    if obj.TypeId not in _ADDED and not _boolean(obj, "Fuse"):
+        return ""
+    try:
+        before = len(base.Solids) if base is not None and not base.isNull() else 0
+        after = len(shape.Solids)
+    except Exception:
+        return ""
+    if before == 0 or after <= before:
+        return ""
+    return ("%s lies apart from the part: it stays a separate piece in the Solid (a Shell then fails on it). Move it "
+            "into the part, or make it in a Solid of its own" % obj.Label)
+
+
 def unsound(obj):
     """Text for a cut or Boolean whose result the kernel calls valid but whose full check fails — a cut touching a
     wall along a line (a circle tangent to the side) leaves a wall of no thickness there, and later features (a
@@ -244,6 +332,9 @@ def unsound(obj):
             (obj.TypeId == "PartDesign::Hole" and getattr(obj, "ModelThread", False)):  # (a Coil is looked at)
         return ""
     base = getattr(getattr(obj, "BaseFeature", None), "Shape", None)
+    split = _split_by_cut(obj, shape, base) or _apart_or_idle(obj, shape, base)
+    if split:
+        return split
     if not soundness.faulty(shape, base):
         return ""
     if _faulty_base(obj):  # the fault was there before it (a STEP's solid): no worse than its part, not this

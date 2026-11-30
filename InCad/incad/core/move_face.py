@@ -255,8 +255,9 @@ def _moved_edges(shape, face, wire, n, d):
             raise ValueError(TOO_LARGE_MSG)
         t = d / u.dot(n)
         # back along its side edge past that edge's far end: a neighbour vanishes (no side edge: the checks on the
-        # result catch a cut that leaves the material)
-        if t < 0 and length is not None and -t >= length - _TOL:
+        # result catch a cut that leaves the material); up to that end exactly, the neighbour closes up and the face
+        # meets the one beyond it (the user: a pocket's floor moved To the top it is cut in was refused)
+        if t < 0 and length is not None and -t > length + _TOL:
             raise ValueError(TOO_LARGE_MSG)
         moved[v.hashCode()] = v.Point + u * t
     pairs = []

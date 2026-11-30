@@ -189,7 +189,14 @@ def _apply(doc, f, values):
     s["operation"] = values.get("operation") or "raise"
     s["around"] = values.get("around") or "drawn"
     setattr(f, MARK, json.dumps(s))
-    value_param(doc, f, "Depth", values.get("depth") or "1 mm", "length")
+    depth = values.get("depth") or "1 mm"
+    try:
+        low = App.Units.Quantity(depth).Value <= 0
+    except Exception:  # a formula: its value is known on recompute
+        low = False
+    if low:  # (0 or below made nothing, silently; checked on OK only: old parts open as they were)
+        raise ValueError("Give the emboss a depth above zero")
+    value_param(doc, f, "Depth", depth, "length")
 
 
 def pending(values):

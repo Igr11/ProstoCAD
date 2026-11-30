@@ -345,6 +345,18 @@ class HoleSlotTest(unittest.TestCase):
         # the walls' edges point away from the material: the floor's corners go beyond them, nothing vanishes
         self.assertAlmostEqual(mf.apply(part, [floor], -5, "inventor").Volume, part.Volume - 20 * 10 * 5, 6)
 
+    def test_pocket_floor_up_to_the_top_fills_it(self):
+        part = Part.makeBox(40, 30, 10).cut(Part.makeBox(20, 10, 4, V(10, 10, 6)))  # 4 mm walls
+        part = part.cut(Part.makeBox(4, 4, 6, V(18, 13, 0)))  # a hole through the floor
+        floor = next(f for f in part.Faces if f.Surface.__class__.__name__ == "Plane"
+                     and f.normalAt(0, 0).z > 0.999 and abs(f.CenterOfMass.z - 6) < 1e-9)
+        r = mf.apply(part, [floor], mf.gap_to([floor], top(part)), "inventor")  # To the top: the walls close up
+        self.assertTrue(r.isValid())
+        self.assertEqual(len(r.Solids), 1)
+        self.assertAlmostEqual(r.Volume, 40 * 30 * 10 - 4 * 4 * 10, 6)  # the pocket filled, the hole goes on up
+        with self.assertRaises(ValueError):
+            mf.apply(part, [floor], 5, "inventor")  # past the top
+
 
     def test_a_cut_through_the_part_is_refused(self):
         part = Part.makeBox(40, 30, 10).cut(Part.makeBox(20, 10, 4, V(10, 10, 6)))  # floor at z 6
