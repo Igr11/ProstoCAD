@@ -38,14 +38,37 @@ def profile_faces(shape):
     wires = [w for w in shape.Wires if w.isClosed()]
     if not wires:
         raise ValueError("the profile has no closed outline")
-    try:
-        made = Part.makeFace(wires, "Part::FaceMakerBullseye")
-    except Exception:
-        raise ValueError("no face can be made of the profile's outlines (lines crossing or ending mid-way)")
-    faces = [f for f in made.Faces if f.Area > 1e-12]
+    faces = _apart_faces(wires)
+    if faces is None:
+        try:
+            made = Part.makeFace(wires, "Part::FaceMakerBullseye")
+        except Exception:
+            raise ValueError("no face can be made of the profile's outlines (lines crossing or ending mid-way)")
+        faces = [f for f in made.Faces if f.Area > 1e-12]
     if not faces or not all(f.isValid() for f in faces):
         raise ValueError("no face can be made of the profile's outlines (lines crossing or ending mid-way)")
     return _overlaps_merged(faces)
+
+
+def _apart_faces(wires):
+    """The faces of outlines none of which reaches into another's box (a grid of 400 holes): each made on its own,
+    as the Bullseye maker makes them (it took 1.3 s on 400 circles, one by one 0.02 s); None when one may lie in
+    another (a hole in an outline, an island): the Bullseye maker then."""
+    if len(wires) < 2:
+        return None
+    boxes = sorted(((w.BoundBox, k) for k, w in enumerate(wires)), key=lambda x: x[0].XMin)
+    for i, (a, _k) in enumerate(boxes):
+        for b, _j in boxes[i + 1:]:
+            if b.XMin > a.XMax:
+                break
+            if a.intersect(b):
+                return None
+    try:
+        faces = [Part.Face(w) for w in wires]
+    except Exception:
+        return None
+    faces = [f for f in faces if f.Area > 1e-12]
+    return faces if len(faces) == len(wires) else None
 
 
 def _overlaps_merged(faces):
@@ -55,9 +78,12 @@ def _overlaps_merged(faces):
     if len(faces) < 2:
         return faces
     crossing = False
-    for i, a in enumerate(faces):
-        for b in faces[i + 1:]:
-            if a.BoundBox.intersect(b.BoundBox) and a.common(b).Area > 1e-9:
+    boxes = sorted(((f.BoundBox, f) for f in faces), key=lambda x: x[0].XMin)  # neighbours by their boxes only
+    for i, (ba, a) in enumerate(boxes):  # (every pair of 400 circles took 0.75 s)
+        for bb, b in boxes[i + 1:]:
+            if bb.XMin > ba.XMax:
+                break
+            if ba.intersect(bb) and a.common(b).Area > 1e-9:
                 crossing = True
                 break
         if crossing:
@@ -341,13 +367,36 @@ def _volume(shape):
         return None
 
 
-def _common_volume(base, tool_shape):
+_last_common = []  # [((base's print, tool's print), volume)]: the step's check of a Cut / Join asks the same again
+
+
+def _print_of(shape):
+    b = shape.BoundBox
+    return (round(shape.Volume, 6), len(shape.Faces), tuple(round(v, 6) for v in (b.XMin, b.YMin, b.ZMin, b.XMax, b.YMax, b.ZMax)))
+
+
+def common_volume(base, tool_shape):
+    """The volume the tool and the part have in common, computed once for the same two (the Extrude's check of its
+    direction asked the kernel the same again: 1 s on a plate with 400 holes)."""
     if not base.BoundBox.intersect(tool_shape.BoundBox):
         return 0.0
     try:
-        return _volume(base.common(tool_shape))
+        mark = (_print_of(base), _print_of(tool_shape))
+    except Exception:
+        mark = None
+    for m, v in _last_common:
+        if mark is not None and m == mark:
+            return v
+    try:
+        v = _volume(base.common(tool_shape))
     except Exception:
         return None
+    if mark is not None and v is not None:
+        _last_common[:] = [(mark, v)]
+    return v
+
+
+_common_volume = common_volume
 
 
 def _tidy(shape):
@@ -744,14 +793,17 @@ def _combine(base, tool_shape, operation, faces, origin, d, refine):
             vol = _volume(shape)
             low, high = {"join": (max(vb, vt), vb + vt), "cut": (0.0, vb), "intersect": (0.0, min(vb, vt))}[operation]
             right = vol is not None and low * (1 - VOL_REL) <= vol <= high * (1 + VOL_REL) and (many or shape.isValid())
-        else:
-            right = _right(shape, want, scale, not many)
+        else:  # refined: the refined result's own check stands for it (the same isValid twice: 1.2 s on 400 holes)
+            right = _right(shape, want, scale, not many and not refine)
             if not right:
                 found.append(how)
         if not right:
             continue
         made = shape
         shape, sound = _finished(made, refine, many, base_faulty, False, None if operation == "intersect" else base)
+        if refine and not many and want is not None and shape is made and not made.isValid():
+            found.append(how)  # refining gave nothing valid: the result as made is checked after all
+            continue
         if sound or base_faulty():
             return shape, how, sound  # (a faulty part: healed and made again, see combine)
         first = first or (shape, how, False)

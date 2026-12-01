@@ -254,9 +254,16 @@ def _corner_block(e, na, nb, t):
     on a straight edge the four-sided piece from the edge to the end of each slab and to where the two walls' inner
     sides meet, so the corner is sharp and t from both faces; a square block was right only at 90 degrees and stood
     into the hollow at any other angle (the user's flag-shaped plate: a bump 1.2 mm into it). A curved edge, or two
-    faces almost back to back: the square block, as before."""
+    faces almost back to back: the square block, as before. A curved edge: the t x t square swept along it, a ring at a
+    circle (pushing the circle along one direction gave a flat, empty piece: a blind hole's tube was left apart from
+    the cap over the hole, the user's plate opened at its bottom, 2026-11-30)."""
     c = 1.0 + na.dot(nb)
-    if type(e.Curve).__name__ != "Line" or c < 0.05:
+    if type(e.Curve).__name__ != "Line":
+        p = e.valueAt(0.5 * (e.FirstParameter + e.LastParameter))
+        square = Part.Face(Part.makePolygon([p, p - na * t, p - na * t - nb * t, p - nb * t, p]))
+        ring = Part.Wire([e]).makePipe(square)
+        return ring if ring.Volume > 0 else ring.reversed()
+    if c < 0.05:
         return e.extrude(na * -t).extrude(nb * -t)
     m = (na + nb) * (-t / c)  # where the inner sides meet: m.na = m.nb = -t
     p0, p1 = e.Vertexes[0].Point, e.Vertexes[-1].Point
@@ -440,8 +447,9 @@ def make(base, faces, t, inside=True):
     if _sound(r, solid, inside, faulty):
         return r, "offset walls"
     if faces and r is not None and not r.isNull() and len(r.Solids) > 1:
-        raise ValueError("these openings cut the wall into %d separate pieces: open fewer faces (a part with a hole "
-                         "through it, opened top and bottom, leaves the hole's tube apart)" % len(r.Solids))
+        raise ValueError("these openings leave the wall in %d separate pieces: a hole that opens into a removed face keeps a "
+                         "wall of its own, standing apart (a through hole opened at both ends, a blind hole opened at its "
+                         "mouth). Open fewer faces, or make the wall thicker so it reaches the rest" % len(r.Solids))
     raise ValueError("couldn't hollow this shape with %g mm walls: try a thinner wall, open other faces, or make "
                      "the Shell earlier in the tree, before fillets and chamfers" % t)
 

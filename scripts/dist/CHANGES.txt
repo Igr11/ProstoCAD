@@ -5,6 +5,12 @@ This build: VERSION
 Newest build first. The build name is the name of the zip file.
 
 
+0.18.6 (unreleased)
+----
+- Shell: a part whose blind holes open into the removed face (a plate opened at its bottom) is hollowed in one piece when the wall reaches the top; before, the ring of wall at each hole's top corner was left out and Shell refused with "separate pieces". When the walls really stand apart, the refusal now says why.
+- Extrude (Join / Cut) computes faster on many outlines: a sketch of 400 holes cut in about half the time. The common part is computed once, outlines lying apart are made into faces one by one, the result is checked once.
+
+
 0.18.5
 ----
 - Sketch, Polygon: Sides, Circle, Diameter and Angle in its window change the polygon just drawn (before they only went to the next one); one Undo gives it back as drawn.
