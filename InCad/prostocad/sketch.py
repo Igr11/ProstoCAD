@@ -262,6 +262,11 @@ def _seg_circle(a, b, c, r):
     return out
 
 
+# ties Break Constraint keeps (the user, 2026-12-02: the point went): a lone point stays a point, an elliptical arc
+# keeps its ends on its ellipse; "free" is the tie Break itself puts
+KEPT_TIES = ("free", "sk_point", "ell_cut")
+
+
 class _Near:
     """Which of these segments come near a box or a circle: a quick look at all of them at once before the exact
     crossing of each (a hundred lines against a spline's pieces took a sixth of a second at every click)."""
@@ -5751,7 +5756,7 @@ class SketchView(TrimTools, SlotTools, PolygonTools, MoveTools, TextTools, Corne
         """Something holds this point: two shapes share it, or it is tied to a line, an arc, a point, the origin."""
         users = sum(1 for ln in self.lines if k in ln) + sum(1 for arc in self.arcs if k in arc) \
             + sum(s_[1].count(k) for s_ in self.spls)
-        if users > 1 or any(k in t["pts"] and t["kind"] not in ("free", "same_r") for t in self.ties):
+        if users > 1 or any(k in t["pts"] and t["kind"] not in KEPT_TIES + ("same_r",) for t in self.ties):
             return True
         return _len(self.pts[k]) < 1e-9 and not any(t["kind"] == "free" and k in t["pts"] for t in self.ties)
 
@@ -5929,7 +5934,7 @@ class SketchView(TrimTools, SlotTools, PolygonTools, MoveTools, TextTools, Corne
         if not chosen:
             return
         st = self._state()
-        self.ties = [t for t in self.ties if not (chosen & set(t["pts"])) or t["kind"] == "free"]
+        self.ties = [t for t in self.ties if not (chosen & set(t["pts"])) or t["kind"] in KEPT_TIES]
         for k in sorted(chosen):
             if _len(self.pts[k]) < 1e-9:
                 self._add_tie("free", [k])

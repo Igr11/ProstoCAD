@@ -125,8 +125,14 @@ def _face(doc, values):
     if not picks:
         raise ValueError("Pick the cylindrical face to thread (a shaft or a hole)")
     obj, sub = resolve(*picks[0])
-    face = obj.getSubObject(sub) if sub.startswith("Face") else None
-    if face is None or not accepts("cylinder", obj, sub):
+    try:
+        face = obj.getSubObject(sub) if sub.startswith("Face") else None
+        fits = face is not None and getattr(face, "ShapeType", "") == "Face" and accepts("cylinder", obj, sub)
+    except Exception:  # a name the part no longer has (its faces renumbered)
+        raise ValueError("The thread's face is gone: pick the face again")
+    if face is not None and getattr(face, "ShapeType", "") != "Face":
+        raise ValueError("The thread's face is gone: pick the face again")
+    if not fits:
         raise ValueError("Pick a full round cylindrical face (the outside of a shaft or the inside of a hole)")
     return obj, sub, face
 
@@ -1070,7 +1076,53 @@ def read(doc, f):
     values.update({k: v for k, v in data.items() if k in values or k == "internal"})
     if values.get("length_mode") == "distance":
         values["length"] = value_text(doc, f, "Height") or values["length"]
-    return values
+    return refind(doc, f, values)
+
+
+def refind(doc, f, values):
+    """The thread's face and start face found again when their names were lost (the user, 2026-12-02: 'Part.Shape'
+    object has no attribute 'Surface'): Threads Off / On renumbers the faces of the features after a tapped hole, and
+    keeps the sketches on theirs, but the face kept in the thread's settings stayed 'Face112' of a part that has 10.
+    Its profile sketch, kept on the start edge, tells them again: the round face that edge is on, and the flat face at
+    it. The names found are kept at the thread's next OK."""
+    def face_ok(text):
+        try:
+            _face(doc, dict(values, face=text))
+            return True
+        except Exception:
+            return False
+
+    def start_ok(text):
+        if not text:
+            return True
+        try:
+            return _plane_of(doc, text) is not None
+        except Exception:
+            return False
+    lost_face, lost_start = not face_ok(values.get("face")), not start_ok(values.get("start_face"))
+    if not (lost_face or lost_start):
+        return values
+    sk = f.Profile[0] if isinstance(f.Profile, (tuple, list)) and f.Profile else getattr(f, "Profile", None)
+    try:
+        obj, subs = sk.AttachmentSupport[0]
+        edge = obj.Shape.getElement(subs[0])
+        circle = edge.Curve
+        axis = App.Vector(circle.Axis)
+        axis.normalize()
+    except Exception:
+        return values
+    out = dict(values)
+    for i, face in enumerate(obj.Shape.Faces):
+        if not any(e.isSame(edge) for e in face.Edges):
+            continue
+        surf = face.Surface
+        if lost_face and surf.TypeId == "Part::GeomCylinder" and abs(surf.Radius - circle.Radius) < 1e-6 \
+                and abs(abs(App.Vector(surf.Axis).normalize().dot(axis)) - 1) < 1e-7:
+            out["face"] = "%s:Face%d" % (obj.Name, i + 1)
+        elif lost_start and surf.TypeId == "Part::GeomPlane" and \
+                abs(abs(face.normalAt(0, 0).dot(axis)) - 1) < 1e-7:
+            out["start_face"] = "%s:Face%d" % (obj.Name, i + 1)
+    return out
 
 
 def update(doc, f, values):

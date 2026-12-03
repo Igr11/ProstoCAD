@@ -5,6 +5,13 @@ This build: VERSION
 Newest build first. The build name is the name of the zip file.
 
 
+Next version
+----
+- Thread: after Threads Off / On, with some threads turned on or off by hand, the Thread window could not open its settings ("'Part.Shape' object has no attribute 'Surface'") and no chamfer could be added; the thread now finds its face again from its start edge. A face that is really gone is said plainly: pick the face again.
+- Model tree: a sketch a feature used is dimmed while it is hidden, as any hidden sketch; shown again, it is drawn plain.
+- Sketch: Break Constraint on a point keeps the point where it stood and only lets it go from what held it; before, the point itself disappeared. A lone point no longer offers Break Constraint.
+- Sketch on Windows: no light panel flashes while a size is placed and typed (FreeCAD's Tasks panel is hidden before it is drawn).
+
 0.18.7
 ----
 - No changes in the workbench: the version number kept in step with ProstoCAD 0.18.7 (its drawing fixes).

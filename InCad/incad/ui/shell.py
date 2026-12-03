@@ -3511,7 +3511,12 @@ class Shell(QtCore.QObject):
                         QtCore.QTimer.singleShot(0, lambda c=child: self._adopt(c))
             elif etype == QtCore.QEvent.Show and self.active and obj.objectName() not in OURS \
                     and (isinstance(obj, (QtWidgets.QToolBar, QtWidgets.QDockWidget)) or _is_overlay(obj)):
-                QtCore.QTimer.singleShot(0, lambda o=obj: self._rehide(o))
+                if isinstance(obj, QtWidgets.QDockWidget) or _is_overlay(obj):
+                    # hidden at once, before it is painted: FreeCAD's overlay timer showed the Tasks panel for a moment
+                    # on every focus change, a light window flashing while sizes were typed (the user, 2026-12-02)
+                    self._rehide(obj)
+                else:
+                    QtCore.QTimer.singleShot(0, lambda o=obj: self._rehide(o))
         except Exception:
             log.logger().exception("InCad event filter")
         return False
