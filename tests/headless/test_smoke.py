@@ -4,7 +4,7 @@ import unittest
 class SmokeTest(unittest.TestCase):
     def test_import_incad(self):
         import incad
-        self.assertEqual(incad.__version__, "0.18.8")
+        self.assertEqual(incad.__version__, "0.18.9")
 
     def test_freecad_available(self):
         import FreeCAD
