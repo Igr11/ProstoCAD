@@ -43,5 +43,24 @@ class SoundnessTest(unittest.TestCase):
         self.assertGreater(looked, 10)
 
 
+class LooseBoxTest(unittest.TestCase):
+    """A face of the part before is known again when only its box came out other (a spline face's box is loose, and
+    once the face is drawn it is the box of its triangles: a thread's faces all looked new after a Boolean, and every
+    step checked the whole part)."""
+
+    def test_the_same_face_with_another_box(self):
+        f = Part.makeCylinder(3, 10).toNurbs().Faces[0]
+        g = Part.makeCylinder(3, 10).toNurbs().Faces[0]
+        g.tessellate(0.5)  # drawn: its box is its triangles'
+        self.assertNotEqual(str(f.BoundBox), str(g.BoundBox), "the test's face has another box")
+        self.assertEqual(soundness._print(f), soundness._print(g))
+
+    def test_a_face_cut_smaller_is_new(self):
+        box = Part.makeBox(10, 10, 10)
+        cut = box.cut(Part.makeBox(4, 4, 20, V(-2, -2, -5)))
+        had = {soundness._print(f) for f in box.Faces}
+        self.assertTrue(any(soundness._print(f) not in had for f in cut.Faces))
+
+
 if __name__ == "__main__":
     unittest.main()

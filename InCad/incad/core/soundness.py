@@ -53,13 +53,19 @@ def valid(shape):
 
 
 def _print(face):
-    bb = face.BoundBox
+    """What tells a face of the part before from a new one: its kind, corners and the length of its edges. Not its
+    box: a spline face's box is loose and came out other after a Boolean though the face was the same (a thread's 128
+    faces all looked new, and every step checked the whole part: 7 s on the user's box with tapped holes)."""
     try:
         kind = face.Surface.TypeId
     except Exception:
         kind = ""
+    try:
+        length = round(sum(e.Length for e in face.Edges), 4)
+    except Exception:
+        length = None
     return (kind, len(face.Edges), tuple(sorted((round(v.X, 5), round(v.Y, 5), round(v.Z, 5)) for v in face.Vertexes)),
-            tuple(round(x, 4) for x in (bb.XMin, bb.YMin, bb.ZMin, bb.XMax, bb.YMax, bb.ZMax)))
+            length)
 
 
 def _planes(faces):
@@ -94,8 +100,8 @@ def _trimmed(face, planes):
 
 
 def _changed(shape, base):
-    """The faces of `shape` that `base` has not, with those whose boxes touch theirs, in one compound; None when that is
-    most of it."""
+    """The faces of `shape` that `base` has not, with those touching them, in one compound; None when that
+    is most of it."""
     try:
         faces = shape.Faces
         if len(faces) < 30 or base is None or base.isNull() or not base.Solids:
@@ -106,16 +112,20 @@ def _changed(shape, base):
         if not new or 2 * len(new) > len(faces):
             return None
         planes = _planes(before)
-        boxes = []
-        for f in new:
-            if not _trimmed(f, planes):
-                bb = f.BoundBox
-                bb.enlarge(0.05 + 0.1 * bb.DiagonalLength)
-                boxes.append(bb)
-        if not boxes:
+        made = [f for f in new if not _trimmed(f, planes)]  # (a face of before only cut smaller brings no neighbours)
+        if not made:
             return None
+        # near: the faces that touch the new ones (an edge in common, or crossing them: a hole cut into a hole beside
+        # it). Not every face in their grown boxes: a pocket through a box with tapped holes took in all the thread's
+        # faces, and the whole part was checked (7 s a step)
         known = {f.hashCode() for f in new}
-        near = [f for f in faces if f.hashCode() not in known and any(b.intersect(f.BoundBox) for b in boxes)]
+        boxes = []
+        for f in made:
+            bb = f.BoundBox
+            bb.enlarge(0.05)
+            boxes.append((f, bb))
+        near = [f for f in faces if f.hashCode() not in known
+                and any(bb.intersect(f.BoundBox) and m.distToShape(f)[0] < 0.05 for m, bb in boxes)]
         if 10 * (len(new) + len(near)) > 8 * len(faces):
             return None
         return Part.makeCompound(new + near)

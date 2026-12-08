@@ -2420,7 +2420,11 @@ class FeatureSession(QtCore.QObject):
                     not getattr(sk, document.SHOWN_PROP, False):
                 continue
             try:
-                if self.feature in common.consumers(sk):  # shown by hand or never chosen: hidden either way (its
+                used = common.consumers(sk)
+                for t in sk.InList:  # the sketch a Text stands on goes with the Text (it stayed shown, not dimmed)
+                    if getattr(t, "InCadText", None) is not None and getattr(t, "Sketch", None) is sk:
+                        used = used + common.consumers(t)
+                if self.feature in used:  # shown by hand or never chosen: hidden either way (its
                     if getattr(sk, document.SHOWN_PROP, False):  # lines lay on the new edges and took the clicks)
                         setattr(sk, document.SHOWN_PROP, False)
                     self._set_visible(sk, False)
