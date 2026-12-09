@@ -5,7 +5,7 @@ This build: VERSION
 Newest build first. The build name is the name of the zip file.
 
 
-next
+0.18.10
 ----
 - A sketch a Text stands on is hidden (dimmed in the tree) when an Emboss or an Extrude uses the Text, as any used sketch is; it stayed shown.
 - Faster steps on parts with modelled threads: after each step only its own new faces are checked again, as meant; the thread's faces were checked again every time (on a small box with four tapped holes a step took 12 s, now under 7 s).
