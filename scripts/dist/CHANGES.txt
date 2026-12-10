@@ -5,6 +5,13 @@ This build: VERSION
 Newest build first. The build name is the name of the zip file.
 
 
+0.18.11
+----
+- Boolean Cut with a clearance stopped with "Null shape" when a round tool (a ball) stood out past the part. A grown tool is now checked against the size it should have, and grown with rounded corners when the sharp ones come out wrong.
+- Boolean on some STEP files from other CAD programs found no overlap or stopped with "invalid geometry": the file holds a round face written as going more than once round. Healing a faulty part now makes it one whole face (the same shape).
+- The full shape check that runs after each step and in Shell could run without end on some shapes (a valve from a parts catalogue), and FreeCAD stood still. It now runs in a process of its own and stops after 5 s; the shape is then taken as it is, the steps after it on that part are not checked again, and the log says so.
+
+
 0.18.10
 ----
 - A sketch a Text stands on is hidden (dimmed in the tree) when an Emboss or an Extrude uses the Text, as any used sketch is; it stayed shown.
