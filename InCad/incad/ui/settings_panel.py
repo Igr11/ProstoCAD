@@ -43,6 +43,23 @@ def _palette():
     return nt.LIGHT if _theme_name() == "light" else nt.DARK
 
 
+def command_qss(p):
+    """The panel's own command buttons (Reset to Defaults, Show Log File, Report a Bug…, Check for Updates…, Reset
+    Colors) drawn as the choice buttons are: Windows painted them light with the dark theme's light words (the user,
+    2026-12-09: unreadable). Windows only; the Mac draws its own buttons and is left as it was (the user)."""
+    return ("QPushButton#SettingsCommand { background: %s; border: 1px solid %s; padding: 3px 10px; color: %s; }"
+            "QPushButton#SettingsCommand:hover { background: %s; border-color: %s; }"
+            "QPushButton#SettingsCommand:pressed { background: %s; }"
+            % (p["field"], p["border"], p["text"], p["hover"], p["hover_border"], p["accent_soft"]))
+
+
+def _command_button(text):
+    b = QtWidgets.QPushButton(text)
+    b.setObjectName("SettingsCommand")
+    b.setFocusPolicy(QtCore.Qt.NoFocus)
+    return b
+
+
 def _color_key(key):
     return "color_%s_%s" % (key, _theme_name())
 
@@ -178,8 +195,9 @@ class Panel(QtWidgets.QWidget):
         from prostocad import theme as nt
         self.shell = shell
         self.setObjectName("SettingsPanel")
+        self.setAttribute(QtCore.Qt.WA_StyledBackground, True)  # its own background: Windows paints a menu light
         p = _palette()
-        self.setStyleSheet(nt.qss(p) + feature_window.qss(p))
+        self.setStyleSheet(nt.qss(p) + feature_window.qss(p) + (command_qss(p) if host.WINDOWS else ""))
         s = values()
         self.dim_look = dict(s["dim_look"])
         lay = QtWidgets.QHBoxLayout(self)
@@ -247,8 +265,7 @@ class Panel(QtWidgets.QWidget):
         from prostocad.sketch import CURSOR_SHAPES
         self.buttons["cursor_shape"] = _choice_row(col, "Cursor Shape", list(CURSOR_SHAPES), s["cursor_shape"],
                                                    self.set_cursor_shape, CURSOR_NAMES, width=100)
-        back = QtWidgets.QPushButton("Reset Colors")
-        back.setFocusPolicy(QtCore.Qt.NoFocus)
+        back = _command_button("Reset Colors")
         back.clicked.connect(self.reset_colors)
         col.addWidget(back, 0, QtCore.Qt.AlignLeft)
         col.addStretch(1)
@@ -288,8 +305,7 @@ class Panel(QtWidgets.QWidget):
         self.buttons["updates"] = _choice_row(col, "Check for Updates at Start", ["On", "Off"],
                                               "On" if prefs.update_check_at_start() else "Off",
                                               lambda k: prefs.set_update_check_at_start(k == "On"), width=180)
-        reset = QtWidgets.QPushButton("Reset to Defaults")
-        reset.setFocusPolicy(QtCore.Qt.NoFocus)
+        reset = _command_button("Reset to Defaults")
         reset.clicked.connect(self._ask_reset)
         col.addWidget(reset, 0, QtCore.Qt.AlignLeft)
         col.addStretch(1)
@@ -297,8 +313,7 @@ class Panel(QtWidgets.QWidget):
         row.setSpacing(6)
         for text, slot in (("Show Log File", lambda: shell._show_log()), ("Report a Bug…", lambda: shell.report_bug()),
                            ("Check for Updates…", lambda: shell.check_updates())):
-            b = QtWidgets.QPushButton(text)
-            b.setFocusPolicy(QtCore.Qt.NoFocus)
+            b = _command_button(text)
             b.clicked.connect(lambda _=False, f=slot: self._command(f))
             row.addWidget(b)
             self.buttons.setdefault("commands", {})[text] = b
@@ -455,6 +470,8 @@ class Panel(QtWidgets.QWidget):
 def menu(shell, parent):
     """The ⚙ button's menu: the panel in it (prostocad/main.py: a QWidgetAction in a StayMenu)."""
     m = StayMenu(parent)
+    p = _palette()
+    m.setStyleSheet("QMenu { background: %s; border: 1px solid %s; }" % (p["panel"], p["border"]))  # the rim as well
     panel = Panel(shell, m)
     act = QtWidgets.QWidgetAction(m)
     act.setDefaultWidget(panel)

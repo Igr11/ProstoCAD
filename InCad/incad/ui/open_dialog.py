@@ -267,6 +267,12 @@ class OpenDialog(QtWidgets.QFileDialog):
         if split is not None and split.count() == 2:
             split.setSizes([170, 560])  # the side panel's names whole ("Downloads", not "Downl")
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        from incad import host
+        from incad.ui import theme
+        host.dark_title_bar(self, theme.current() == "dark")  # Windows: its title bar as dark as the window (else nothing)
+
     def selectFile(self, name):
         super().selectFile(name)
         path = name if os.path.isabs(name) else os.path.join(self.directory().absolutePath(), name)
@@ -290,3 +296,19 @@ def get_open_file(parent, title, folder, filters):
         return "", ""
     files = dlg.selectedFiles()
     return (files[0] if files else ""), dlg.selectedNameFilter()
+
+
+def own_save_window():
+    """Windows in the dark theme: save in InCad's own (dark) file window, not the system's white one (the user: no
+    white windows in the dark theme). Elsewhere the system's, as before."""
+    from incad import host
+    from incad.ui import theme
+    return host.WINDOWS and theme.current() == "dark"
+
+
+def get_save_file(parent, title, path, filters, selected=""):
+    """Like QFileDialog.getSaveFileName: (path, filter), path '' when cancelled."""
+    if not own_save_window():
+        return QtWidgets.QFileDialog.getSaveFileName(parent, title, path, filters, selected)
+    return QtWidgets.QFileDialog.getSaveFileName(parent, title, path, filters, selected,
+                                                 QtWidgets.QFileDialog.DontUseNativeDialog)

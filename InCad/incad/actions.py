@@ -840,7 +840,8 @@ def _ask_export_path(doc):
     if not os.path.isdir(folder):
         folder = os.path.dirname(doc.FileName) if doc.FileName else os.path.expanduser("~")
     filters = dict(EXPORT_FILTERS)
-    path, chosen = QtWidgets.QFileDialog.getSaveFileName(
+    from incad.ui import open_dialog  # (Windows, dark theme: its own dark save window)
+    path, chosen = open_dialog.get_save_file(
         Gui.getMainWindow(), "Export %s" % doc.Label,
         os.path.join(folder, doc.Label + (".step" if kind == "step" else ".stl")),
         ";;".join(f for _, f in EXPORT_FILTERS), filters[kind])
@@ -962,7 +963,8 @@ def _ask_screenshot_path(doc, window=False):
     name = os.path.join(folder, (doc.Label or "view") + ".png")
     clear = "" if window else "PNG, transparent background (*.png);;"  # a whole window has no background to leave
     filters = "PNG (*.png);;" + clear + "JPEG (*.jpg *.jpeg);;BMP (*.bmp)"
-    path, chosen = QtWidgets.QFileDialog.getSaveFileName(_gui().getMainWindow(),
+    from incad.ui import open_dialog  # (Windows, dark theme: its own dark save window)
+    path, chosen = open_dialog.get_save_file(_gui().getMainWindow(),
                                                          "Screenshot (Window)" if window else "Screenshot", name, filters)
     return path, chosen.startswith("PNG, transparent")
 
@@ -1391,7 +1393,8 @@ def save_assembly(doc, as_new=False):
         if SAVE_ASM_ASK is not None:
             path = SAVE_ASM_ASK(doc, default)
         else:
-            path, _ = QtWidgets.QFileDialog.getSaveFileName(
+            from incad.ui import open_dialog  # (Windows, dark theme: its own dark save window)
+            path, _ = open_dialog.get_save_file(
                 _gui().getMainWindow(), "Save Assembly %s — a folder of this name holds it and its parts" % doc.Label,
                 default, "FreeCAD files (*.FCStd)")
         if not path:

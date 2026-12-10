@@ -40,6 +40,15 @@ MENUS = [("File", ["file.new", "file.new_assembly", "file.open", "file.save", "f
 _shell = None
 
 
+class _DarkTitles(QtCore.QObject):
+    """Windows, dark theme: a file window's title bar dark when it is shown."""
+    def eventFilter(self, obj, event):
+        if event.type() == QtCore.QEvent.Show and isinstance(obj, QtWidgets.QFileDialog):
+            from incad import host
+            host.dark_title_bar(obj, True)
+        return False
+
+
 # FreeCAD commands whose shortcuts InCad's own menus take over while active: FreeCAD's actions sit in its hidden
 # menus, where they no longer answer keys (probed: ⌘Z did nothing), so InCad owns the keys and gives them back.
 TAKEN_SHORTCUTS = ("Std_New", "Std_Open", "Std_Save", "Std_SaveAs", "Std_CloseActiveWindow", "Std_Undo", "Std_Redo",
@@ -510,6 +519,9 @@ class Shell(QtCore.QObject):
         self._hidden_by_us = set()
         self._widgets = []
         self._menus = []
+        self._main_style = None  # FreeCAD's own main-window stylesheet while InCad's dark one is on (Windows)
+        self._native_setting = None  # FreeCAD's own file-window setting while the dark ones are on (Windows)
+        self._dark_dialogs = None  # the filter that darkens file windows' title bars (Windows, dark theme)
         self._observer = None
         self._refresh_pending = False
         self._pending = False
@@ -1015,6 +1027,7 @@ class Shell(QtCore.QObject):
         self._menus = []
 
     def _teardown(self):
+        self._style_main_window(on=False)
         self._drop_gear_gizmo()
         if self._sel_watch is not None:
             try:
@@ -1192,6 +1205,43 @@ class Shell(QtCore.QObject):
             prefs.set_default_units(value)
             prefs.set_remember_new_choice(True)
 
+    def _style_main_window(self, on=True):
+        """Windows, dark theme: the main window's menu bar, its gaps and its title bar dark too; FreeCAD's own look back
+        when InCad leaves (or in the light theme). Nothing on the Mac."""
+        from incad import host
+        if not host.WINDOWS:
+            return
+        qss = themes.main_window_style(self.theme) if on else ""
+        if qss:
+            if self._main_style is None:
+                self._main_style = self.mw.styleSheet()  # FreeCAD's own (none, usually)
+            self.mw.setStyleSheet(qss)
+        elif self._main_style is not None:
+            self.mw.setStyleSheet(self._main_style)
+            self._main_style = None
+        host.dark_title_bar(self.mw, bool(qss))
+        self._own_file_windows(bool(qss))
+        app = QtWidgets.QApplication.instance()
+        if qss and self._dark_dialogs is None:  # every file window shown (FreeCAD's too): its title bar dark as well
+            self._dark_dialogs = _DarkTitles(app)
+            app.installEventFilter(self._dark_dialogs)
+        elif not qss and self._dark_dialogs is not None:
+            app.removeEventFilter(self._dark_dialogs)
+            self._dark_dialogs = None
+
+    def _own_file_windows(self, on):
+        """FreeCAD's Save / Save As windows: its own (non-system) ones while the dark style is on, so they are dark
+        too (the user: no white windows in the dark theme); the setting it had back afterwards."""
+        import FreeCAD as App
+        p = App.ParamGet("User parameter:BaseApp/Preferences/Dialog")
+        if on:
+            if self._native_setting is None:
+                self._native_setting = p.GetBool("DontUseNativeDialog", False)
+            p.SetBool("DontUseNativeDialog", True)
+        elif self._native_setting is not None:
+            p.SetBool("DontUseNativeDialog", self._native_setting)
+            self._native_setting = None
+
     def apply_theme(self):
         from incad.core import params
         if self.ribbon is None:
@@ -1219,6 +1269,7 @@ class Shell(QtCore.QObject):
         qss = themes.stylesheet(self.theme)
         for w in self._widgets:
             w.setStyleSheet(qss)
+        self._style_main_window()
         self.ribbon.set_theme(self.theme)
         self.title.set_theme(self.theme)
         self.browser.set_theme(self.theme)
@@ -3875,7 +3926,8 @@ class Shell(QtCore.QObject):
         QtWidgets.QMessageBox.information(self.mw, "Save the assembly",
                                           "The assembly links to part files, so it is saved first: choose a name and "
                                           "a folder for the assembly itself.")
-        path, _ = QtWidgets.QFileDialog.getSaveFileName(self.mw, "Save the assembly (not the part)",
+        from incad.ui import open_dialog  # (Windows, dark theme: its own dark save window)
+        path, _ = open_dialog.get_save_file(self.mw, "Save the assembly (not the part)",
                                                         os.path.join(folder, doc.Label + ".FCStd"),
                                                         "FreeCAD files (*.FCStd)")
         if not path:
@@ -5361,7 +5413,8 @@ def ask_save(docs, action="quitting"):
             if d.FileName:
                 d.save()
             else:
-                path, _ = QtWidgets.QFileDialog.getSaveFileName(Gui.getMainWindow(), "Save %s" % d.Label,
+                from incad.ui import open_dialog  # (Windows, dark theme: its own dark save window)
+                path, _ = open_dialog.get_save_file(Gui.getMainWindow(), "Save %s" % d.Label,
                                                                 d.Label + ".FCStd", "FreeCAD files (*.FCStd)")
                 if not path:
                     return False

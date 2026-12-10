@@ -126,6 +126,23 @@ def esc_down():
         return False
 
 
+def dark_title_bar(widget, on):
+    """Windows 10 / 11: the window's title bar dark (on) or the system's light one; elsewhere nothing."""
+    if not WINDOWS or widget is None:
+        return False
+    try:
+        import ctypes
+        hwnd = ctypes.c_void_p(int(widget.winId()))
+        value = ctypes.c_int(1 if on else 0)
+        for attribute in (20, 19):  # DWMWA_USE_IMMERSIVE_DARK_MODE: 20, 19 on Windows 10 before 20H1
+            if ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attribute, ctypes.byref(value),
+                                                          ctypes.sizeof(value)) == 0:
+                return True
+    except Exception:
+        pass
+    return False
+
+
 def quiet_process_flags():
     """Popen creationflags: on Windows a console program started from FreeCAD would flash a console window."""
     return getattr(subprocess, "CREATE_NO_WINDOW", 0) if WINDOWS else 0

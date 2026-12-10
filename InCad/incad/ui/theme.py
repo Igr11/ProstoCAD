@@ -166,3 +166,46 @@ def sketch_params(theme, display="value"):
         VIEW_GROUP: {k: ("Unsigned", _rgba(v)) for k, v in SKETCH_COLORS[theme].items()},
         SKETCH_VIEW: dict(DASHED_LINES),
     }
+
+
+# Windows, dark theme: the main window itself (FreeCAD's) — its menu bar and the gaps between the ribbon, the tree and
+# the view stayed white (the user: "in the dark this white frame hurts the eyes"), and so did the Open / Import window
+# (InCad's own, not the system's: a child of the main window). The Mac's menu bar is the system's.
+WIN_MAIN = """
+QMainWindow {{ background: {window}; }}
+QMainWindow::separator {{ background: {window}; width: 4px; height: 4px; }}
+QMenuBar {{ background: {window}; color: {text}; border: none; }}
+QMenuBar::item {{ background: transparent; color: {text}; padding: 4px 10px; }}
+QMenuBar::item:selected {{ background: {panel}; }}
+QMenu {{ background: {panel}; color: {text}; border: 1px solid {border}; }}
+QMenu::item {{ padding: 4px 24px 4px 12px; }}
+QMenu::item:selected {{ background: {accent}; color: {selection_text}; }}
+QMenu::item:disabled {{ color: {text_dim}; }}
+QMenu::separator {{ height: 1px; background: {border}; margin: 4px 8px; }}
+QFileDialog {{ background: {window}; color: {text}; }}
+QFileDialog QLabel {{ background: transparent; color: {text}; }}
+QFileDialog QTreeView, QFileDialog QListView {{ background: {panel_alt}; color: {text}; border: 1px solid {border};
+    alternate-background-color: {panel}; selection-background-color: {accent}; selection-color: {selection_text}; }}
+QFileDialog QHeaderView::section {{ background: {panel}; color: {text_dim}; border: none;
+    border-right: 1px solid {border}; padding: 4px 6px; }}
+QFileDialog QLineEdit, QFileDialog QComboBox {{ background: {panel}; color: {text}; border: 1px solid {border};
+    border-radius: 3px; padding: 3px 6px; }}
+QFileDialog QComboBox QAbstractItemView {{ background: {panel}; color: {text}; selection-background-color: {accent}; }}
+QFileDialog QPushButton {{ background: {panel}; color: {text}; border: 1px solid {border}; border-radius: 4px;
+    padding: 4px 14px; }}
+QFileDialog QPushButton:default {{ border-color: {accent}; }}
+QFileDialog QPushButton:hover, QFileDialog QToolButton:hover {{ background: {accent_soft}; }}
+QFileDialog QToolButton {{ background: transparent; color: {text}; border: none; }}
+QFileDialog QSplitter::handle {{ background: {window}; }}
+QFileDialog QScrollBar:vertical {{ background: {panel_alt}; width: 12px; margin: 0; }}
+QFileDialog QScrollBar:horizontal {{ background: {panel_alt}; height: 12px; margin: 0; }}
+QFileDialog QScrollBar::handle {{ background: #55575c; border-radius: 4px; min-height: 24px; min-width: 24px; }}
+QFileDialog QScrollBar::add-line, QFileDialog QScrollBar::sub-line {{ width: 0; height: 0; }}
+QFileDialog QScrollBar::add-page, QFileDialog QScrollBar::sub-page {{ background: none; }}
+"""
+
+
+def main_window_style(theme):
+    """The main window's own stylesheet: Windows in the dark theme only, else none."""
+    from incad import host
+    return WIN_MAIN.format(**PALETTES[theme]) if host.WINDOWS and theme == "dark" else ""
