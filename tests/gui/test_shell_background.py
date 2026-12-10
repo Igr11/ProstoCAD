@@ -13,7 +13,7 @@ import FreeCADGui as Gui  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 import Part  # noqa: E402
 from incad.qt import QtCore  # noqa: E402
-from incad.core import commands, document, import_step, prefs, shell_solid  # noqa: E402
+from incad.core import commands, document, prefs, shell_solid  # noqa: E402
 from incad.ui import shell  # noqa: E402
 
 ST = {}
@@ -56,8 +56,8 @@ def test_0_setup():
     body = document.make_part(d)
     src = d.addObject("Part::Feature", "Imported")
     src.Shape = Part.makeBox(40, 30, 20)
-    src.addProperty("App::PropertyString", import_step.MARK)
-    setattr(src, import_step.MARK, "/somewhere/gear.step")
+    src.addProperty("App::PropertyString", "InCadImported")
+    setattr(src, "InCadImported", "/somewhere/gear.step")
     body.BaseFeature = src
     box = body.newObject("PartDesign::AdditiveBox", "Box")
     box.Length, box.Width, box.Height = 20, 10, 15

@@ -312,13 +312,13 @@ class ShellOnImportedTest(unittest.TestCase):
 
     def setUp(self):
         import Part
-        from incad.core import document, import_step
+        from incad.core import document
         self.doc = util.new_doc("ShI")
         self.body = document.make_part(self.doc)
         self.src = self.doc.addObject("Part::Feature", "Imported")
         self.src.Shape = Part.makeBox(40, 30, 20)
-        self.src.addProperty("App::PropertyString", import_step.MARK)
-        setattr(self.src, import_step.MARK, "/somewhere/gear.step")
+        self.src.addProperty("App::PropertyString", "InCadImported")
+        setattr(self.src, "InCadImported", "/somewhere/gear.step")
         self.body.BaseFeature = self.src
         self.box = self.body.newObject("PartDesign::AdditiveBox", "Box")  # built on top: 20 x 10 x 15
         self.box.Length, self.box.Width, self.box.Height = 20, 10, 15

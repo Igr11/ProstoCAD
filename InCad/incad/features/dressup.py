@@ -237,8 +237,8 @@ class ShellFeature:
 
 def _imported_base(feature):
     """The first feature of the body when it stands on an imported part (a STEP: the body's base carries the
-    import mark), else None: its shape is the import in the features' own placement."""
-    from incad.core import import_step
+    import mark), else None: its shape is the import in the features' own placement. The mark is read straight off the
+    feature (only ProstoCAD's import sets it; the add-on has no incad.core.import_step)."""
     f = feature
     seen = set()
     while f is not None and f.Name not in seen:
@@ -246,7 +246,7 @@ def _imported_base(feature):
         below = getattr(f, "BaseFeature", None)
         if below is None:
             return None
-        if import_step.is_imported(below):
+        if getattr(below, "InCadImported", ""):
             return f if f is not feature else None
         f = below
     return None
