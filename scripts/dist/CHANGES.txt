@@ -5,6 +5,11 @@ This build: VERSION
 Newest build first. The build name is the name of the zip file.
 
 
+0.18.13
+----
+- Shell did not work since 0.18.10: it stopped with "cannot import name 'import_step'". It hollows the part again.
+
+
 0.18.12
 ----
 - Windows, dark theme: no white windows left. The menu bar, the window's title bar, the gaps around the ribbon and the tree, Open, Import, Save, Save As and Export are dark too; the Settings buttons can be read. FreeCAD's own look comes back when you leave ProstoCAD.
