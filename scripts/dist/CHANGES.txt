@@ -5,6 +5,12 @@ This build: VERSION
 Newest build first. The build name is the name of the zip file.
 
 
+0.18.12
+----
+- Windows, dark theme: no white windows left. The menu bar, the window's title bar, the gaps around the ribbon and the tree, Open, Import, Save, Save As and Export are dark too; the Settings buttons can be read. FreeCAD's own look comes back when you leave ProstoCAD.
+- Known conflict: the FreeCAD addon Nxt rebuilds FreeCAD's toolbars and theme, and with it ProstoCAD shows an empty ribbon and its window jumps. To use ProstoCAD for FreeCAD, remove Nxt (Tools > Addon Manager > Nxt > Uninstall, or delete the Nxt folder in FreeCAD's Mod folder) and restart FreeCAD.
+
+
 0.18.11
 ----
 - Boolean Cut with a clearance stopped with "Null shape" when a round tool (a ball) stood out past the part. A grown tool is now checked against the size it should have, and grown with rounded corners when the sharp ones come out wrong.
