@@ -38,9 +38,8 @@ def _sound(shape, base, inside, faulty_base=False):
     if shape is None or shape.isNull() or len(shape.Solids) != 1 or not shape.isValid():
         return False
     if not faulty_base:
-        try:
-            shape.check(True)
-        except Exception:
+        from incad.core import full_check  # (a process of its own, with a time limit: it never ended on some files)
+        if full_check.faulty(shape):
             return False
     vol, whole = shape.Volume, base.Volume
     if abs(vol - whole) <= 1e-4 * whole:  # OCC's ThickSolid with intersection joins handed back the part itself

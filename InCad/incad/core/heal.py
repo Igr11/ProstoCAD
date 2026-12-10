@@ -8,14 +8,12 @@ import Part
 
 TOL = 1e-3  # mm: how far a spline may be from the line or arc it is taken for
 MANY_FACES = 3000  # more (an STL's triangles): not looked at
+_slow = []  # solids whose full check ran out of time: taken as they are, not checked again
 
 
 def faulty(shape):
-    try:
-        shape.check(True)
-        return False
-    except Exception:
-        return True
+    from incad.core import full_check  # (in a process of its own, with a time limit: it never ended on some files)
+    return full_check.faulty(shape)
 
 
 def _exact(e):
@@ -50,6 +48,41 @@ def _face(f):
     return patch
 
 
+_ROUND = ("Part::GeomCylinder", "Part::GeomCone", "Part::GeomSphere", "Part::GeomTorus",
+          "Part::GeomSurfaceOfRevolution")
+
+
+def _wraps(solid):
+    """A round face that goes more than once round its axis (air.step, written by another CAD program: a dome of
+    434 degrees beside a strip 1 mm wide). The kernel can't tell inside from outside there: a Boolean through it
+    found no overlap, or said the solids only touch."""
+    import math
+    for f in solid.Faces:
+        if f.Surface.TypeId in _ROUND:
+            u0, u1 = f.ParameterRange[:2]
+            if u1 - u0 > 2 * math.pi + 1e-6:
+                return True
+    return False
+
+
+def unwrapped(solid):
+    """`solid` with such faces joined with their neighbours on the same surface into whole ones (the same shape),
+    or `solid` itself. Quick: looked at only when a face wraps."""
+    if len(solid.Faces) > MANY_FACES or not _wraps(solid):
+        return solid
+    try:
+        out = solid.removeSplitter()
+        out = out.Solids[0] if out.ShapeType != "Solid" and len(out.Solids) == 1 else out
+    except Exception:
+        return solid
+    a, b = out.BoundBox, solid.BoundBox  # (not the volume: the wrapped face's own was wrong, 2.07 for 2.75 litres)
+    if out.ShapeType != "Solid" or not out.isValid() or _wraps(out) or out.Volume <= 0 or \
+            max(abs(a.XMin - b.XMin), abs(a.YMin - b.YMin), abs(a.ZMin - b.ZMin), abs(a.XMax - b.XMax),
+                abs(a.YMax - b.YMax), abs(a.ZMax - b.ZMax)) > TOL:
+        return solid
+    return out
+
+
 def healed(solid):
     """`solid` made sound (see the module), or `solid` itself."""
     return checked(solid)[0]
@@ -58,9 +91,16 @@ def healed(solid):
 def checked(solid):
     """(healed(solid), is it still faulty): the full check, 15 s on an imported gear, made once for both (Shell
     checked the part again right after; the user: "why so many checks"). Not looked at (more than MANY_FACES): False."""
-    if len(solid.Faces) > MANY_FACES:
+    if len(solid.Faces) > MANY_FACES or any(s.isSame(solid) for s in _slow):
         return solid, False
-    if not faulty(solid):
+    whole = unwrapped(solid)
+    if whole is not solid:  # its Booleans right again, though the full check may still find its splines off
+        return whole, False
+    bad = faulty(solid)
+    if bad is None:  # out of time (full_check): taken as it is, and not asked again (5 s on every failed step)
+        _slow.append(solid)
+        del _slow[:-12]
+    if not bad:
         return solid, False
     try:
         faces = [_face(f) for f in solid.Faces if f.Area > 1e-6]

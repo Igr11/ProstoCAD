@@ -5,6 +5,7 @@ to 4 s on parts with letters, two or three times for one OK.)"""
 import FreeCAD as App
 import Part
 
+_slow = []  # shapes whose full check ran out of time, and the steps built on them: not checked again
 _known = []  # [(shape, faulty)], the last ones: the shape is kept, so its faces stay the ones looked at
 KEEP = 12
 
@@ -16,11 +17,8 @@ def forget():
 
 
 def _whole(shape):
-    try:
-        shape.check(True)
-        return False
-    except Exception:
-        return True
+    from incad.core import full_check  # (in a process of its own, with a time limit: it never ended on some files)
+    return full_check.faulty(shape)
 
 
 def faulty(shape, base=None):
@@ -29,8 +27,17 @@ def faulty(shape, base=None):
     for s, f in _known:
         if s.isSame(shape):
             return f
-    part = _changed(shape, base) if base is not None else None
-    bad = False if part is not None and not _whole(part) else _whole(shape)
+    if base is not None and any(s.isSame(base) for s in _slow):  # its part ran out of time once: not checked again
+        bad = None
+    else:
+        part = _changed(shape, base) if base is not None else None
+        bad = _whole(part) if part is not None else True
+        if bad:  # (a fault in what changed is confirmed on the whole shape)
+            bad = _whole(shape)
+    if bad is None:  # out of time (full_check): taken as sound, and so is every step built on it (the user, 2026-12-09:
+        _slow.append(shape)  # 5 s more on each step of the gas fill valve)
+        del _slow[:-KEEP]
+        bad = False
     if App.GuiUp:  # (forget() is the shell's to call)
         _known.append((shape, bad))
         del _known[:-KEEP]

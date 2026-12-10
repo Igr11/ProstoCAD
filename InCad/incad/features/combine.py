@@ -191,7 +191,7 @@ class _Grown:
                                               join=join, fill=False)
             except Exception:
                 grown = Part.Shape()
-            if not grown.isNull() and grown.isValid() and grown.Volume > piece.Volume:
+            if _sound_growth(piece, grown, obj.Value.Value):
                 break
         else:
             from incad.core import log
@@ -206,6 +206,19 @@ class _Grown:
 
     def loads(self, state):
         return None
+
+
+def _sound_growth(piece, grown, d):
+    """`grown` is `piece` grown by d: its volume about the piece's and its area times d (not its box: a round face's
+    box is loose). A sphere cut flat by the base's box came out a whole sphere when grown with sharp
+    corners (valid to the quick check, 301 714 mm3 for 194 100): the Cut on it gave "Null shape"."""
+    try:
+        if grown.isNull() or not grown.isValid() or grown.Volume <= piece.Volume:
+            return False
+        added = piece.Area * d
+        return abs(grown.Volume - piece.Volume - added) <= 0.5 * added + 1e-6
+    except Exception:
+        return False
 
 
 def _is_grown(obj):
