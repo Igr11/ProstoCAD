@@ -259,7 +259,8 @@ def window_class():
             kept = _Values(self.values)
             kept.owner = self
             self.values = kept
-            self.setStyleSheet(next_theme.qss(next_theme.cur()) + fw.qss(next_theme.cur()))
+            p = fw.pal()  # the theme that is on (the user: every window in the theme's colour)
+            self.setStyleSheet(next_theme.qss(p) + fw.qss(p))
             self._widgets = {k: _Field(self, k) for k in self._fields}
             for k in self._toggle_of:
                 self._widgets[k] = _Field(self, k)

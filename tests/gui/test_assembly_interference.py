@@ -53,7 +53,7 @@ def shown():
 
 def panel_title():
     p = s().info_panel
-    return p.findChild(__import__("incad.qt", fromlist=["QtWidgets"]).QtWidgets.QLabel, "InCadDialogTitle").text() \
+    return p.findChild(__import__("incad.qt", fromlist=["QtWidgets"]).QtWidgets.QLabel, "FwTitle").text() \
         if p is not None else None
 
 

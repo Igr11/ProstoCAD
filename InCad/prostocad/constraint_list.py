@@ -164,7 +164,7 @@ class ConstraintList(QtWidgets.QFrame):
         col.addWidget(head)
         self.table = QtWidgets.QTreeWidget()
         self.table.setRootIsDecorated(False)
-        self.table.setStyleSheet(feature_window.list_style(theme.cur()))
+        self.table.setStyleSheet(feature_window.list_style(feature_window.pal()))
         self.table.setColumnCount(3)
         self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         head = self.table.header()

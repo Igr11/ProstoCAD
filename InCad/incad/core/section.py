@@ -97,6 +97,18 @@ def adjusted(base, offset=0.0, flip=False):
     return App.Placement(base.Base + normal * offset, rot)
 
 
+def offset_range(shape, base):
+    """(lowest, highest) offset of the section plane `base` along its normal that still meets `shape` — from the
+    part's near end to its far one (the user: the slider did not always reach the whole part: it went half the
+    diagonal each way of a plane often lying at one end, and saw only the main Solid)."""
+    import math
+    n = base.Rotation.multVec(App.Vector(0, 0, 1))
+    bb = shape.BoundBox
+    along = [n.dot(App.Vector(x, y, z) - base.Base) for x in (bb.XMin, bb.XMax) for y in (bb.YMin, bb.YMax)
+             for z in (bb.ZMin, bb.ZMax)]
+    return min(0.0, math.floor(min(along))), max(0.0, math.ceil(max(along)))
+
+
 def through_points(a, b, c):
     n = (b - a).cross(c - a)
     if n.Length < 1e-9:

@@ -100,13 +100,13 @@ def drag(a, b, steps=6):
 
 
 def answer(button_text, ms=400):
-    """The next window that asks (a QMessageBox run with exec) is answered with this button."""
+    """The next window that asks (ProstoCAD's question window run with exec) is answered with this button."""
     def go():
         w = QtWidgets.QApplication.activeModalWidget()
         if w is None:
             QtCore.QTimer.singleShot(200, go)
             return
-        ST["asked"] = w.findChild(QtWidgets.QLabel).text() if w.findChild(QtWidgets.QLabel) else w.windowTitle()
+        ST["asked"] = w.text() if callable(getattr(w, "text", None)) else w.windowTitle()
         trace("asked:", w.windowTitle(), ST["asked"])
         for b in w.findChildren(QtWidgets.QAbstractButton):
             if b.text().replace("&", "") == button_text:

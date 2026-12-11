@@ -87,8 +87,12 @@ DARK_DEFAULT = 1  # ours
 _current = [DARK]
 
 
+HOST = None  # a host's palette for the theme it has on (ProstoCAD 0.18: light or dark, the user: "all windows in the
+# theme's colour"); None: the palette `use` set
+
+
 def cur():
-    return _current[0]
+    return HOST() if HOST is not None else _current[0]
 
 
 def use(palette):

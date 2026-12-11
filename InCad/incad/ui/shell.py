@@ -12,6 +12,7 @@ from incad.core import commands, faceted, log, perf, prefs, safe, settle, soundn
 from incad.qt import dispose, QAction, QtCore, QtGui, QtWidgets
 from incad.ui import fresh_redraw, ribbon_layout
 from incad.ui import theme as themes
+from incad.ui import kit  # noqa: F401  (sets the windows' palette to the theme that is on)
 from incad.ui.browser import ModelBrowser
 from incad.ui.ribbon import Ribbon
 from incad.ui.statusbar import StatusBar
@@ -281,6 +282,9 @@ def _fit_points_in_view(view, points):
         pass
 
 
+PICKED_POINT = (0.22, 0.78, 0.30)
+
+
 class _PointPick:
     """N points clicked on markers drawn on the view (never in the document): the section plane by 3 points, a
     revolve axis by 2. `on_done(points)` when all are picked, `on_cancel()` on Esc or another pick taking over."""
@@ -305,7 +309,37 @@ class _PointPick:
             for n in (c, style, coords, coin.SoPointSet()):
                 sep.addChild(n)
             self.node.addChild(sep)
+        # the picked points in green over their markers (the user); a click on one gives it back its colour
+        sep = coin.SoSeparator()
+        c = coin.SoBaseColor()
+        c.rgb.setValue(*PICKED_POINT)
+        style = coin.SoDrawStyle()
+        style.pointSize = 15
+        self._picked_coords = coin.SoCoordinate3()
+        self._picked_set = coin.SoPointSet()
+        self._picked_set.numPoints = 0
+        for n in (c, style, self._picked_coords, self._picked_set):
+            sep.addChild(n)
+        self.node.addChild(sep)
         view.getSceneGraph().addChild(self.node)
+
+    def toggle(self, p):
+        """`p` picked, or let go again if it was: True if it is picked now."""
+        for i, q in enumerate(self.picked):
+            if (p - q).Length < 1e-9:
+                del self.picked[i]
+                break
+        else:
+            self.picked.append(p)
+        if self.picked:
+            self._picked_coords.point.setValues(0, len(self.picked), [(q.x, q.y, q.z) for q in self.picked])
+        self._picked_set.numPoints = len(self.picked)
+        return any((p - q).Length < 1e-9 for q in self.picked)
+
+    def status_text(self):
+        if not self.picked:
+            return self.prompt
+        return "%d of %d points picked — click one again to let it go (Esc cancels)" % (len(self.picked), self.count)
 
     def remove(self):
         try:
@@ -813,10 +847,10 @@ class Shell(QtCore.QObject):
     def _show_wait_notice(self):
         """Other FreeCAD tasks keep their OK/Cancel: say plainly why InCad's interface isn't there yet."""
         if self._wait_notice is None:
-            box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Information, host.app_name(),
-                                        host.brand("Finish or cancel the current FreeCAD task (OK or Cancel in its "
-                                                   "panel).\nInCad opens as soon as it is closed."),
-                                        QtWidgets.QMessageBox.Ok, self.mw)
+            from incad.ui import kit
+            box = kit.fw().Message(host.app_name(), host.brand("Finish or cancel the current FreeCAD task (OK or Cancel "
+                                                               "in its panel).\nInCad opens as soon as it is closed."),
+                                   "", (("OK", "ok"),), "ok", "ok", self.mw, kit.palette())
             box.setObjectName("InCadWaitNotice")
             box.setWindowModality(QtCore.Qt.NonModal)
             self._wait_notice = box
@@ -1266,6 +1300,8 @@ class Shell(QtCore.QObject):
             self.constraints_panel.set_theme(self.theme)
         if self.parameters_window is not None:
             self.parameters_window.set_theme(self.theme)
+        if self.section_panel is not None:
+            self.section_panel.set_theme(self.theme)
         qss = themes.stylesheet(self.theme)
         for w in self._widgets:
             w.setStyleSheet(qss)
@@ -1943,9 +1979,9 @@ class Shell(QtCore.QObject):
             seen[name] = assembly.parts_signature(doc)  # asked once per change
             if not changed:
                 return
-            ask = UPDATE_ASK or (lambda label: QtWidgets.QMessageBox.question(
-                self.mw, "Update Assembly", "Parts of %s changed. Update the assembly now?" % label,
-                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No) == QtWidgets.QMessageBox.Yes)
+            from incad.ui import kit
+            ask = UPDATE_ASK or (lambda label: kit.yes_no(
+                self.mw, "Update Assembly", "Parts of %s changed. Update the assembly now?" % label))
             if ask(doc.Label):
                 seen[name] = assembly.bring_parts_in(doc)
                 log.report("info", "Updated %s" % doc.Label)
@@ -2584,9 +2620,8 @@ class Shell(QtCore.QObject):
         if index is None or not sketches.over_defines(sk, index):
             return False
         size = sketches.document._format(sk.getDatum(index))
-        keep = (REFERENCE_ASK or (lambda text: QtWidgets.QMessageBox.question(
-            self.mw, host.app_name(), text, QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
-            QtWidgets.QMessageBox.Yes) == QtWidgets.QMessageBox.Yes))(
+        from incad.ui import kit
+        keep = (REFERENCE_ASK or (lambda text: kit.yes_no(self.mw, host.app_name(), text)))(
             "This size (%s) is set by the sketch already. Add it as a reference dimension (it shows the size, "
             "drives nothing)?" % size)
         if keep:
@@ -3825,8 +3860,7 @@ class Shell(QtCore.QObject):
         self._sync_start_page(doc is None)
         if self.plane_panel is not None:
             if self.sketches.picking and not self.plane_panel.isVisible():
-                self.plane_panel.adjustSize()
-                self.plane_panel.move(16, 16)
+                self.plane_panel.place(QtCore.QPoint(16, 16))
                 self.plane_panel.show()
                 self.plane_panel.raise_()
             elif not self.sketches.picking:
@@ -3923,9 +3957,9 @@ class Shell(QtCore.QObject):
         """Linking needs the assembly on disk: ask for its file the first time."""
         if doc.FileName:
             return True
-        QtWidgets.QMessageBox.information(self.mw, "Save the assembly",
-                                          "The assembly links to part files, so it is saved first: choose a name and "
-                                          "a folder for the assembly itself.")
+        from incad.ui import kit
+        kit.tell(self.mw, "Save the assembly", "The assembly links to part files, so it is saved first: choose a name "
+                 "and a folder for the assembly itself.")
         from incad.ui import open_dialog  # (Windows, dark theme: its own dark save window)
         path, _ = open_dialog.get_save_file(self.mw, "Save the assembly (not the part)",
                                                         os.path.join(folder, doc.Label + ".FCStd"),
@@ -3982,8 +4016,8 @@ class Shell(QtCore.QObject):
         if not self._ensure_saved(doc):
             return None
         if name is None:
-            name, ok = QtWidgets.QInputDialog.getText(self.mw, "Create component", "New part file name:",
-                                                      text="Part")
+            from incad.ui import kit
+            name, ok = kit.get_text(self.mw, "Create component", "New part file name:", "Part")
             if not ok or not name.strip():
                 return None
         result = safe.run_safely("Create", lambda: assembly.create_part(doc, name.strip()), doc)
@@ -4648,18 +4682,16 @@ class Shell(QtCore.QObject):
             raise ValueError("Open a part with a solid (or an assembly with parts) to see a section")
         self._section_base = base
         self._show_cut(doc, section.adjusted(base), targets)
-        reach = 50.0
-        try:
-            reach = max(10.0, self._compound([sh for sh, _ in targets]).BoundBox.DiagonalLength / 2.0)
+        try:  # the slider runs from the near end of everything shown to the far one, along the plane's normal
+            span = section.offset_range(self._compound([sh for sh, _ in targets]), base)
         except Exception:
-            pass
+            span = (-50.0, 50.0)
         parent = self._mdi().viewport() if self._mdi() is not None else self.mw
-        panel = SectionPanel(self.theme, parent, reach=reach)
+        panel = SectionPanel(self.theme, parent, span=span)
         panel.changed.connect(self._section_changed)
         panel.done.connect(lambda: self.stop_section(keep_cut=True))
         panel.off.connect(lambda: self.stop_section(keep_cut=False))
-        panel.adjustSize()
-        panel.move(16, 16)
+        panel.place(SectionPanel.spot if SectionPanel.spot is not None else QtCore.QPoint(16, 16))
         panel.show()
         panel.raise_()
         self.section_panel = panel
@@ -4716,15 +4748,12 @@ class Shell(QtCore.QObject):
         i = pick.nearest(viewport, x, y)
         if i is None:
             return "drag"
-        p = pick.points[i]
-        if any((p - q).Length < 1e-9 for q in pick.picked):
-            return True
-        pick.picked.append(p)
+        pick.toggle(pick.points[i])  # a click on a picked point lets it go
         n = len(pick.picked)
         if pick.count == 3 and n == 3:
             pick.show_plane(pick.picked)  # (the section or the plane dialog takes over from here)
         if n < pick.count:
-            self.status.set_prompt("%d of %d points picked (Esc cancels)" % (n, pick.count))
+            self.status.set_prompt(pick.status_text())
             self.schedule_refresh()
             return True
         picked = list(pick.picked)
@@ -5379,9 +5408,8 @@ def confirm(title, text):
     import FreeCADGui as Gui
     if CONFIRM is not None:
         return CONFIRM(title, text)
-    return QtWidgets.QMessageBox.question(Gui.getMainWindow(), title, text,
-                                          QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No) \
-        == QtWidgets.QMessageBox.Yes
+    from incad.ui import kit
+    return kit.yes_no(Gui.getMainWindow(), title, text)
 
 
 def ask_save(docs, action="quitting"):

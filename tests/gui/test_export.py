@@ -39,7 +39,7 @@ def answer_threads(button_text):
 
     def poll():
         box = QtWidgets.QApplication.activeModalWidget()
-        if isinstance(box, QtWidgets.QMessageBox):
+        if box is not None and callable(getattr(box, "buttons", None)):  # ProstoCAD's question window
             seen["text"] = box.text()
             seen["buttons"] = [b.text() for b in box.buttons()]
             next(b for b in box.buttons() if b.text() == button_text).click()

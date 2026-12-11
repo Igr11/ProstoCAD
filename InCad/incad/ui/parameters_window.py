@@ -6,7 +6,7 @@ value nothing uses, Find narrows the list. Rows come in as plain tuples (kind, n
 shell applies the edits by the same rules as the panel under the browser. No FreeCAD here."""
 from incad.qt import QtCore, QtGui, QtWidgets, Signal
 from incad import host
-from incad.ui import theme as themes
+from incad.ui import kit
 
 NAME_ROLE = QtCore.Qt.UserRole        # the saved name (a rename compares with it)
 KIND_ROLE = QtCore.Qt.UserRole + 1    # 'dimension', 'feature', 'user', or None for a row being added
@@ -16,7 +16,10 @@ _KIND_TIPS = {"dimension": "A sketch dimension — type a new name to rename it"
               "user": "Your own parameter"}
 
 
-class ParametersWindow(QtWidgets.QDialog):
+class ParametersWindow(kit.fw().Dialog):
+    """ProstoCAD 0.18: in the new windows' style — its name and Find over the table in a card (names of dimensions
+    and features in the accent colour, "not used" grey), what went wrong under it, + Add, − Remove, Delete Unused
+    and Close at the bottom. Still a window of its own above the main window, resizable, not modal."""
     parameterSet = Signal(str, str)        # name, value or formula
     parameterRenamed = Signal(str, str)    # old, new
     parameterRemoved = Signal(str)
@@ -25,28 +28,23 @@ class ParametersWindow(QtWidgets.QDialog):
     closed = Signal()
 
     def __init__(self, theme="light", parent=None):
-        super().__init__(parent, QtCore.Qt.Tool)  # above the main window, not modal
-        self.setObjectName("InCadParametersWindow")
-        self.setWindowTitle("Parameters")
+        super().__init__("Parameters", parent, 0, kit.palette(theme))
+        self.setWindowFlag(QtCore.Qt.Tool, True)  # above the main window, not modal
         self._loading = False
         self._enabled = True
         self._rows = None
         self.finished.connect(lambda _=0: self.closed.emit())  # Close, Esc and the window's own close button
-        col = QtWidgets.QVBoxLayout(self)
+        lay = self.card(stretch=1)
         top = QtWidgets.QHBoxLayout()
         self.title = QtWidgets.QLabel("Parameters")
-        self.title.setObjectName("InCadDialogTitle")
+        self.title.setObjectName("FwHeading")
         top.addWidget(self.title, 1)
-        self.find = QtWidgets.QLineEdit()
-        self.find.setPlaceholderText("Find a name")
+        self.find = self.line_edit(placeholder="Find a name")
         self.find.setClearButtonEnabled(True)
         self.find.textChanged.connect(self._filter)
         top.addWidget(self.find)
-        col.addLayout(top)
-        self.table = QtWidgets.QTableWidget(0, len(COLUMNS))
-        self.table.setObjectName("InCadParamsTable")
-        self.table.setHorizontalHeaderLabels(list(COLUMNS))
-        self.table.verticalHeader().hide()
+        lay.addLayout(top)
+        self.table = self.table_of(COLUMNS)
         self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QtWidgets.QAbstractItemView.SingleSelection)
         head = self.table.horizontalHeader()
@@ -58,44 +56,29 @@ class ParametersWindow(QtWidgets.QDialog):
                                    | QtWidgets.QAbstractItemView.AnyKeyPressed)
         self.table.itemChanged.connect(self._changed)
         self.table.cellClicked.connect(self._clicked)
-        col.addWidget(self.table, 1)
-        self.message = QtWidgets.QLabel("")
-        self.message.setWordWrap(True)
-        col.addWidget(self.message)
-        row = QtWidgets.QHBoxLayout()
-        self.add_button = QtWidgets.QPushButton("+ Add")
-        self.add_button.clicked.connect(self.add_row)
-        self.remove_button = QtWidgets.QPushButton("− Remove")
-        self.remove_button.clicked.connect(self.remove_selected)
-        self.unused_button = QtWidgets.QPushButton("Delete Unused")
+        lay.addWidget(self.table, 1)
+        self.message = self.warn
+        self.add_button = self.button("+ Add", self.add_row)
+        self.remove_button = self.button("− Remove", self.remove_selected)
+        self.unused_button = self.button("Delete Unused", self.deleteUnusedRequested.emit)
         self.unused_button.setToolTip("Remove every parameter nothing uses (values left behind by deleted features)")
-        self.unused_button.clicked.connect(self.deleteUnusedRequested.emit)
-        close = QtWidgets.QPushButton("Close")
-        close.clicked.connect(self.close)
-        for b in (self.add_button, self.remove_button, self.unused_button):
-            row.addWidget(b)
-        row.addStretch(1)
-        row.addWidget(close)
-        col.addLayout(row)
+        self.close_button = self.button("Close", self.close, aside=True)
         self.resize(640, 460)
         self._theme = theme
         self.set_theme(theme)
 
+    def table_of(self, columns):
+        t = self.table(columns)
+        t.setObjectName("FwTable")
+        return t
+
     def set_theme(self, theme):
         self._theme = theme
-        p = themes.PALETTES[theme]
-        self.setStyleSheet(
-            "QDialog#InCadParametersWindow {{ background: {panel}; color: {text}; }}"
-            " QLabel {{ color: {text}; }} QLabel#InCadDialogTitle {{ font-weight: 600; font-size: 14px; }}"
-            " QTableWidget {{ background: {panel_alt}; color: {text}; border: 1px solid {border};"
-            " gridline-color: {border}; }}"
-            " QTableWidget::item:selected {{ background: {accent}; color: {selection_text}; }}"
-            " QHeaderView::section {{ background: {panel}; color: {text_dim}; border: none; padding: 2px 6px; }}"
-            " QLineEdit {{ background: {panel_alt}; color: {text}; border: 1px solid {border}; border-radius: 6px;"
-            " padding: 3px 6px; }}"
-            " QPushButton {{ background: {panel_alt}; color: {text}; border: 1px solid {border};"
-            " border-radius: 6px; padding: 4px 12px; }}"
-            " QPushButton:disabled {{ color: {text_dim}; }}".format(**p))
+        p = kit.palette(theme)
+        self.restyle(p)
+        self.table.setStyleSheet(kit.fw().list_style(p) + "QAbstractItemView QLineEdit { background: %s; border: 1px"
+                                 " solid %s; border-radius: 3px; padding: 0 4px; color: %s; }"
+                                 % (kit.fw().colours(p)["fld"], p["accent"], p["text"]))
         if self._rows is not None:
             rows, self._rows = self._rows, None
             self.set_rows(rows, self._enabled)  # names in the new accent
@@ -111,7 +94,7 @@ class ParametersWindow(QtWidgets.QDialog):
         editing = self.table.state() == QtWidgets.QAbstractItemView.EditingState
         if editing and self._rows is not None:
             return  # the user is typing: the next refresh after the edit fills it in
-        p = themes.PALETTES[self._theme]
+        p = kit.palette(self._theme)
         accent, dim = QtGui.QBrush(QtGui.QColor(p["accent"])), QtGui.QBrush(QtGui.QColor(p["text_dim"]))
         pending = self._pending_rows()
         selected = self.selected()
@@ -156,9 +139,7 @@ class ParametersWindow(QtWidgets.QDialog):
                                    else host.brand("Open or create an InCad part to add parameters"))
 
     def set_message(self, text, ok=False):
-        p = themes.PALETTES[self._theme]
-        self.message.setStyleSheet("color: %s;" % (p["text"] if ok else p["error"]))
-        self.message.setText(text)
+        self.note(text) if ok else self.say(text)
 
     @staticmethod
     def _readonly(text):

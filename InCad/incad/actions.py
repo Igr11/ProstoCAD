@@ -486,8 +486,8 @@ def _bring_into_view(items):
 
 
 def _ask_name(current):
-    from incad.qt import QtWidgets
-    text, ok = QtWidgets.QInputDialog.getText(_gui().getMainWindow(), "Rename", "New name:", text=current)
+    from incad.ui import kit
+    text, ok = kit.get_text(_gui().getMainWindow(), "Rename", "New name:", current)
     return text.strip() if ok else ""
 
 
@@ -855,16 +855,10 @@ def _ask_export_path(doc):
 
 def _ask_threads():
     import FreeCADGui as Gui
-    from incad.qt import QtWidgets
-    box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Question, "Export",
-                                "Threads Off is holding the threads off. Turn them on for the export? "
-                                "(They go back off afterwards.)", QtWidgets.QMessageBox.NoButton, Gui.getMainWindow())
-    on = box.addButton("Turn On for Export", QtWidgets.QMessageBox.AcceptRole)
-    without = box.addButton("Export Without Threads", QtWidgets.QMessageBox.ActionRole)
-    box.addButton(QtWidgets.QMessageBox.Cancel)
-    box.setDefaultButton(on)
-    box.exec()
-    return "on" if box.clickedButton() is on else "without" if box.clickedButton() is without else "cancel"
+    from incad.ui import kit
+    return kit.ask(Gui.getMainWindow(), "Export", "Threads Off is holding the threads off. Turn them on for the export? "
+                   "(They go back off afterwards.)", "",
+                   (("Turn On for Export", "on"), ("Export Without Threads", "without"), ("Cancel", "cancel")), "on")
 
 
 SCREENSHOT_ASK = None  # tests: callable() -> (path, transparent), instead of the Save dialog
@@ -1272,10 +1266,10 @@ def choose_material(ask=None):
     if not document.is_incad_part(doc):
         raise ValueError("Open an InCad part first")
     if ask is None:
-        from incad.qt import QtWidgets
+        from incad.ui import kit
         names = materials.names()
-        name, ok = QtWidgets.QInputDialog.getItem(_gui().getMainWindow(), "Material", "Part material:", names,
-                                                  names.index(materials.material(doc)), False)
+        name, ok = kit.get_item(_gui().getMainWindow(), "Material", "Part material:", names,
+                                names.index(materials.material(doc)))
         ask = (lambda: name if ok else None)
     name = ask()
     if name:

@@ -1,35 +1,44 @@
-"""Small floating panel with label/value rows (Inspect results)."""
+"""Small floating panel with label/value rows (Inspect results).
+ProstoCAD 0.18: in the new windows' style — a head with ✕, the rows in a card (names grey, values selectable),
+the buttons for what can be made from what was measured under them; moved by its head."""
 from incad.qt import QtCore, QtWidgets
-from incad.ui import theme as themes
+from incad.ui import kit
 
 
-class InfoPanel(QtWidgets.QFrame):
-    def __init__(self, title, rows, theme="light", parent=None):
-        super().__init__(parent)
-        self.setObjectName("InCadInfoPanel")
+class InfoPanel(kit.fw().Panel):
+    def __init__(self, title, rows, theme="light", parent=None, actions=()):
+        super().__init__(title, parent, None, kit.palette(theme), close=lambda: self.close())
         self._rows = list(rows)
-        col = QtWidgets.QVBoxLayout(self)
-        head = QtWidgets.QHBoxLayout()
-        t = QtWidgets.QLabel(title)
-        t.setObjectName("InCadDialogTitle")
-        head.addWidget(t, 1)
-        self.close_button = QtWidgets.QToolButton()
-        self.close_button.setText("✕")
-        self.close_button.clicked.connect(self.close)
-        head.addWidget(self.close_button)
-        col.addLayout(head)
+        lay = self.card()
         grid = QtWidgets.QGridLayout()
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(3)
         for r, (label, value) in enumerate(self._rows):
-            grid.addWidget(QtWidgets.QLabel(label), r, 0)
+            n = QtWidgets.QLabel(label)
+            n.setObjectName("FwLabel")
+            grid.addWidget(n, r, 0)
             v = QtWidgets.QLabel(value)
+            v.setObjectName("FwValueText")
             v.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
             grid.addWidget(v, r, 1)
-        col.addLayout(grid)
-        p = themes.PALETTES[theme]
-        self.setStyleSheet(
-            "QFrame#InCadInfoPanel {{ background: {panel}; border: 1px solid {border}; border-radius: 9px; }}"
-            " QLabel {{ color: {text}; }} QLabel#InCadDialogTitle {{ font-weight: 600; }}"
-            " QToolButton {{ background: transparent; border: none; color: {text_dim}; }}".format(**p))
+        grid.setColumnStretch(1, 1)
+        lay.addLayout(grid)
+        self.action_buttons = []
+        if actions:  # [(label, callable)]: what can be made from what was measured
+            row = QtWidgets.QHBoxLayout()
+            row.setSpacing(4)
+            for label, run in actions:
+                b = QtWidgets.QPushButton(label)
+                b.setObjectName("FwButton")
+                b.setAutoDefault(False)
+                b.clicked.connect(lambda _=False, run=run: run())
+                row.addWidget(b)
+                self.action_buttons.append(b)
+            row.addStretch(1)
+            lay.addLayout(row)
+        self.foot.setContentsMargins(0, 0, 0, 0)  # no buttons at the bottom: the ✕ in its head closes it
+        self.col.setContentsMargins(0, 0, 0, 7)
 
     def rows(self):
         return list(self._rows)

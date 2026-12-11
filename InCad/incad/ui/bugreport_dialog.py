@@ -2,72 +2,41 @@
 puts it on GitHub (incad.core.bugreport). The dialog says the report is public. No FreeCAD here: `send(what, steps,
 contact, attach_log)` is the shell's, returning (ok, text, link)."""
 from incad.qt import QtCore, QtWidgets
-from incad.ui import theme as themes
+from incad.ui import kit
 
 
-class BugReportDialog(QtWidgets.QDialog):
+class BugReportDialog(kit.fw().Dialog):
+    """ProstoCAD 0.18: in the new windows' style — the note that it is public grey, the fields in a card, what went
+    wrong in red and what was done grey above Send and Cancel."""
+
     def __init__(self, product, send, theme="light", parent=None, direct=True):
-        super().__init__(parent)
-        self.setObjectName("InCadBugReport")
-        self.setWindowTitle("Report a Bug")
+        super().__init__("Report a Bug", parent, 520, kit.palette(theme))
         self._send = send
         self.sent_link = None
-        col = QtWidgets.QVBoxLayout(self)
-        head = QtWidgets.QLabel("Report a Bug — %s" % product)
-        head.setObjectName("InCadDialogTitle")
-        col.addWidget(head)
-        note = QtWidgets.QLabel(
+        lay = self.card("Report a Bug — %s" % product, stretch=1)
+        lay.addWidget(self.words(
             "Your report goes to the public issue list of ProstoCAD on GitHub%s. Your name is taken out of the "
             "file paths; don't write anything private." % ("" if direct else " (GitHub opens in your browser to "
-                                                            "send it)"))
-        note.setWordWrap(True)
-        col.addWidget(note)
-        col.addWidget(QtWidgets.QLabel("What happened? What did you expect?"))
-        self.what = QtWidgets.QPlainTextEdit()
-        self.what.setPlaceholderText("Split with a gap left the pieces touching…")
-        self.what.setMinimumHeight(90)
-        col.addWidget(self.what, 2)
-        col.addWidget(QtWidgets.QLabel("Steps to make it happen again (optional)"))
-        self.steps = QtWidgets.QPlainTextEdit()
-        self.steps.setPlaceholderText("1. New part, a box\n2. …")
-        self.steps.setMinimumHeight(70)
-        col.addWidget(self.steps, 1)
-        col.addWidget(QtWidgets.QLabel("Contact for an answer (optional, shown publicly)"))
-        self.contact = QtWidgets.QLineEdit()
-        self.contact.setPlaceholderText("E-mail or GitHub name")
-        col.addWidget(self.contact)
-        self.attach = QtWidgets.QCheckBox("Attach the end of the log (what the program did before)")
-        self.attach.setChecked(True)
-        col.addWidget(self.attach)
-        self.message = QtWidgets.QLabel("")
-        self.message.setWordWrap(True)
+                                                            "send it)"), dim=True))
+        lay.addWidget(self.name_label("What happened? What did you expect?"))
+        self.what = self.text_box(placeholder="Split with a gap left the pieces touching…", height=90)
+        lay.addWidget(self.what, 2)
+        lay.addWidget(self.name_label("Steps to make it happen again (optional)"))
+        self.steps = self.text_box(placeholder="1. New part, a box\n2. …", height=70)
+        lay.addWidget(self.steps, 1)
+        lay.addWidget(self.name_label("Contact for an answer (optional, shown publicly)"))
+        self.contact = self.line_edit(placeholder="E-mail or GitHub name")
+        lay.addWidget(self.contact)
+        self.attach = self.check("Attach the end of the log (what the program did before)", True)
+        lay.addWidget(self.attach)
+        self.message = self.warn
         self.message.setTextInteractionFlags(QtCore.Qt.TextBrowserInteraction)
-        self.message.setOpenExternalLinks(True)
-        col.addWidget(self.message)
-        row = QtWidgets.QHBoxLayout()
-        row.addStretch(1)
-        self.cancel_button = QtWidgets.QPushButton("Cancel")
-        self.cancel_button.clicked.connect(self.reject)
-        self.send_button = QtWidgets.QPushButton("Send" if direct else "Open on GitHub")
-        self.send_button.setDefault(True)
-        self.send_button.clicked.connect(self._on_send)
-        row.addWidget(self.cancel_button)
-        row.addWidget(self.send_button)
-        col.addLayout(row)
+        self.send_button = self.button("Send" if direct else "Open on GitHub", self._on_send, main=True)
+        self.cancel_button = self.button("Cancel", self.reject)
         self.resize(520, 520)
-        p = themes.PALETTES[theme]
-        self._palette = p
-        self.setStyleSheet(
-            "QDialog#InCadBugReport {{ background: {panel}; color: {text}; }}"
-            " QLabel, QCheckBox {{ color: {text}; }} QLabel#InCadDialogTitle {{ font-weight: 600; font-size: 14px; }}"
-            " QPlainTextEdit, QLineEdit {{ background: {panel_alt}; color: {text}; border: 1px solid {border};"
-            " border-radius: 6px; padding: 4px; }}"
-            " QPushButton {{ background: {panel_alt}; color: {text}; border: 1px solid {border}; border-radius: 6px;"
-            " padding: 4px 14px; }} QPushButton:disabled {{ color: {text_dim}; }}".format(**p))
 
     def set_message(self, text, ok=False):
-        self.message.setStyleSheet("color: %s;" % (self._palette["text"] if ok else self._palette["error"]))
-        self.message.setText(text)
+        self.note(text) if ok else self.say(text)
 
     def _on_send(self):
         if self.sent_link:

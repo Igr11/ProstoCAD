@@ -514,6 +514,12 @@ def create(doc, body, profile, values):
     return f
 
 
+def overlay(shell, session):
+    """While the dialog is open: an arrow at the end of the extrusion to drag its distance (as in ProstoCAD)."""
+    from incad.ui.feature_arrows import extrude_overlay
+    return extrude_overlay(shell, session)
+
+
 def _pad_of(feature):
     if feature.TypeId == "PartDesign::Boolean":
         tool = feature.Group[0] if feature.Group else None

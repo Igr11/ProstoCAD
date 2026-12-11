@@ -29,6 +29,27 @@ class SectionPanelTest(unittest.TestCase):
         self.assertEqual(self.seen[-1], (-8.0, True))
         self.assertEqual(self.panel.values(), (-8.0, True))
 
+    def test_the_slider_spans_the_part_one_sided(self):
+        """The user: the slider did not always reach the whole part. A span from the part's near end to its far
+        one, not ± around the plane."""
+        panel = SectionPanel("light", span=(-42.0, 3.0))
+        self.assertEqual((panel.slider.minimum(), panel.slider.maximum()), (-420, 30))
+
+    def test_the_arrow_keys_step_the_offset(self):
+        """ProstoCAD 0.18 (the user: tiny +/- arrows, not like the other sizes): the offset is the feature windows'
+        size field — ↑ ↓ step 1 mm, as in every size."""
+        from PySide6.QtTest import QTest
+        self.panel.show()
+        self.panel.offset.edit.setFocus()
+        QTest.keyClick(self.panel.offset.edit, QtCore.Qt.Key_Up)
+        QTest.keyClick(self.panel.offset.edit, QtCore.Qt.Key_Up)
+        self.settle()
+        self.assertEqual(self.seen[-1], (2.0, False))
+        QTest.keyClick(self.panel.offset.edit, QtCore.Qt.Key_Down)
+        self.settle()
+        self.assertEqual(self.panel.values(), (1.0, False))
+        self.assertEqual(self.panel.slider.value(), 10)
+
     def test_done_and_off(self):
         got = []
         self.panel.done.connect(lambda: got.append("done"))

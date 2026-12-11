@@ -442,7 +442,8 @@ class Session(Windows, Menu, Project):
         # the sketch's windows (Text, Polygon, Fillet, patterns, the Constraint List) are drawn by the new program's
         # window style, which its main window sets on the whole application; here it is set on the layer they stand
         # in (without it they had no background: the grid showed through them)
-        lay.setStyleSheet(next_theme.qss(next_theme.cur()) + feature_window.qss(next_theme.cur()))  # (and the size
+        p = feature_window.pal()  # the theme that is on (the user: every window in the theme's colour)
+        lay.setStyleSheet(next_theme.qss(p) + feature_window.qss(p))  # (and the size
         # boxes: the app's own style of the new program, main.py, set there on the whole application; here on the layer)
         lay.text_source = texts.outlines  # and the sketch draws the letters the Text object gets
         try:

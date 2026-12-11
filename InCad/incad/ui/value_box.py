@@ -1,7 +1,7 @@
 """Floating box to type a dimension's value or formula (Inventor's edit-dimension box). Enter applies, Esc cancels.
 While it is open, clicking a dimension or a parameter inserts that name at the cursor."""
 from incad.qt import QtCore, QtWidgets, Signal
-from incad.ui import theme as themes
+from incad.ui import kit
 
 
 class ValueBox(QtWidgets.QFrame):
@@ -13,7 +13,8 @@ class ValueBox(QtWidgets.QFrame):
         # keyboard back to a separate window unreliably once the 3D view was clicked (the Dimension tool's
         # placing click), so typing, Enter and Esc went to the view
         super().__init__(parent)
-        self.setObjectName("InCadValueBox")
+        self.setObjectName("FwWin")  # ProstoCAD 0.18: the new windows' look (a field, ✓ ✕, the kinds as tiles)
+        self.setAttribute(QtCore.Qt.WA_StyledBackground, True)
         self.setAttribute(QtCore.Qt.WA_DeleteOnClose, True)
         self.name = name
         self._apply_fn = apply  # apply(name, text) -> (ok, error); the box stays open and red on error
@@ -21,8 +22,11 @@ class ValueBox(QtWidgets.QFrame):
         col.setContentsMargins(8, 6, 8, 6)
         row = QtWidgets.QHBoxLayout()
         col.addLayout(row)
-        row.addWidget(QtWidgets.QLabel(name + " ="))
+        label = QtWidgets.QLabel(name + " =")
+        label.setObjectName("FwWords")
+        row.addWidget(label)
         self.edit = QtWidgets.QLineEdit(text)
+        self.edit.setObjectName("FwLine")
         self.edit.setMinimumWidth(170)
         self.edit.selectAll()
         self._typed = False  # until the user types, taking the keyboard selects the value (typing replaces it)
@@ -35,12 +39,12 @@ class ValueBox(QtWidgets.QFrame):
         self.apply_button = QtWidgets.QToolButton()
         self.apply_button.setText("✓")
         self.apply_button.setToolTip("Apply (Enter)")
-        self.apply_button.setObjectName("InCadValueApply")
+        self.apply_button.setObjectName("FwValueApply")
         self.apply_button.clicked.connect(self._apply)
         self.cancel_button = QtWidgets.QToolButton()
         self.cancel_button.setText("✕")
         self.cancel_button.setToolTip("Cancel (Esc)")
-        self.cancel_button.setObjectName("InCadValueCancel")
+        self.cancel_button.setObjectName("FwValueCancel")
         self.cancel_button.clicked.connect(self._cancel)
         for b in (self.apply_button, self.cancel_button):
             b.setFocusPolicy(QtCore.Qt.NoFocus)  # a click must not take the keyboard from the field
@@ -50,17 +54,23 @@ class ValueBox(QtWidgets.QFrame):
         col.addLayout(self._kinds)
         self.kind_buttons = {}
         self._error = QtWidgets.QLabel("")
-        self._error.setObjectName("InCadValueError")
+        self._error.setObjectName("FwError")
         self._error.hide()
         col.addWidget(self._error)
-        p = themes.PALETTES[theme]
-        self.setStyleSheet(
-            "QFrame#InCadValueBox {{ background: {panel}; border: 1px solid {accent}; border-radius: 8px; }}"
-            " QLabel {{ color: {text}; }} QLabel#InCadValueError {{ color: {error}; }} QToolButton {{ color: {text}; background: {panel_alt}; border: 1px solid {border}; border-radius: 4px;"
-            " min-width: 22px; min-height: 20px; font-size: 13px; padding: 0 6px; }} QToolButton:hover {{ background: {accent}; color: {selection_text}; }}"
-            " QToolButton:checked {{ background: {accent}; color: {selection_text}; }}"
-            " QLineEdit {{ background: {panel_alt}; color: {text}; border: 1px solid {border}; border-radius: 4px;"
-            " padding: 2px 4px; }}".format(**p))
+        self.set_theme(theme)
+
+    def set_theme(self, theme):
+        p = kit.palette(theme)
+        fw = kit.fw()
+        c = fw.colours(p)
+        self.setStyleSheet(fw.theme.qss(p) + fw.kit_qss(p) + (
+            "QFrame#FwWin {{ border-color: {acc}; }}"
+            " QToolButton#FwValueApply, QToolButton#FwValueCancel, QToolButton#FwValueKind {{ color: {text};"
+            " background: {fld}; border: 1px solid {line}; border-radius: 6px; min-width: 22px; min-height: 20px;"
+            " padding: 0 6px; }} QToolButton#FwValueApply:hover, QToolButton#FwValueCancel:hover,"
+            " QToolButton#FwValueKind:hover {{ border-color: {acc}; }}"
+            " QToolButton#FwValueKind:checked {{ background: {on}; border-color: {on_line}; }}").format(
+            acc=p["accent"], text=p["text"], fld=c["fld"], line=c["fld_line"], on=c["on"], on_line=c["on_line"]))
 
     def set_kinds(self, kinds, current, on_pick):
         """A row of buttons (key, label) choosing what the dimension measures; on_pick(key) for another one."""
@@ -69,7 +79,7 @@ class ValueBox(QtWidgets.QFrame):
             b.setText(label)
             b.setCheckable(True)
             b.setChecked(key == current)
-            b.setObjectName("InCadValueKind")
+            b.setObjectName("FwValueKind")
             b.setFocusPolicy(QtCore.Qt.NoFocus)
             b.setCursor(QtCore.Qt.PointingHandCursor)
             b.clicked.connect(lambda _=False, k=key, btn=b: (btn.setChecked(k == current), k != current and on_pick(k)))
@@ -155,7 +165,9 @@ class ValueBox(QtWidgets.QFrame):
     def set_error(self, text):
         self._error.setText(text)
         self._error.setVisible(bool(text))
-        self.edit.setStyleSheet("border: 1px solid #d0021b;" if text else "")
+        self.edit.setProperty("wrong", bool(text))
+        self.edit.style().unpolish(self.edit)
+        self.edit.style().polish(self.edit)
         self.adjustSize()
         self.edit.setFocus()
 

@@ -3247,15 +3247,11 @@ class SketchView(TrimTools, SlotTools, PolygonTools, MoveTools, TextTools, Corne
             if said is not None:
                 said()
             return True
-        box = QtWidgets.QMessageBox(self)
-        box.setWindowTitle("Reference Dimension")
-        box.setText("Other constraints already set this size.")
-        box.setInformativeText("It can go in as a reference dimension: shown in brackets, it follows the sketch and "
-                               "does not change it. Place it anyway?")
-        yes = box.addButton("Place Reference", QtWidgets.QMessageBox.AcceptRole)
-        box.addButton("Cancel", QtWidgets.QMessageBox.RejectRole)
-        box.exec()
-        return box.clickedButton() is yes
+        from prostocad import feature_window  # the new windows' question (ProstoCAD 0.18: every window in the new style)
+        return feature_window.ask(self, "Reference Dimension", "Other constraints already set this size.",
+                                  "It can go in as a reference dimension: shown in brackets, it follows the sketch and "
+                                  "does not change it. Place it anyway?",
+                                  (("Place Reference", "yes"), ("Cancel", "cancel")), "yes") == "yes"
 
     def _dim_open(self, t):
         """The box at the value, ready for digits."""

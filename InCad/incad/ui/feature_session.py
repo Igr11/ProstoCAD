@@ -274,17 +274,9 @@ _AGAIN = {}  # kind name -> the values Apply + carries into the next dialog of t
 
 def _ask_risky(parent, title):
     """Save / Build without saving / Cancel before a build that may crash the program."""
-    box = QtWidgets.QMessageBox(parent)
-    box.setWindowTitle(title)
-    box.setText("Save before building?")
-    box.setInformativeText("The program may crash while it builds this.")
-    save = box.addButton("Save", QtWidgets.QMessageBox.AcceptRole)
-    build = box.addButton("Build without saving", QtWidgets.QMessageBox.DestructiveRole)
-    box.addButton("Cancel", QtWidgets.QMessageBox.RejectRole)
-    box.setDefaultButton(save)
-    box.exec()
-    clicked = box.clickedButton()
-    return "save" if clicked is save else "build" if clicked is build else "cancel"
+    from incad.ui import kit
+    return kit.ask(parent, title, "Save before building?", "The program may crash while it builds this.",
+                   (("Save", "save"), ("Build without saving", "build"), ("Cancel", "cancel")), "save")
 
 
 ASK_RISKY = _ask_risky  # (tests answer it)

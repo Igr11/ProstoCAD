@@ -426,15 +426,10 @@ class Panel(QtWidgets.QWidget):
         _apply_open()
 
     def _ask_reset(self):
-        box = QtWidgets.QMessageBox(self)
-        box.setWindowTitle("Reset to Defaults")
-        box.setText("Reset all settings to defaults?")
-        box.setInformativeText("Theme, text sizes, dimensions, colors, sketch, view and ribbon. This cannot be undone. "
-                               "Your sketch is not touched.")
-        yes = box.addButton("Reset", QtWidgets.QMessageBox.DestructiveRole)
-        box.addButton("Cancel", QtWidgets.QMessageBox.RejectRole)
-        box.exec()
-        if box.clickedButton() is yes:
+        from incad.ui import kit
+        if kit.ask(self, "Reset to Defaults", "Reset all settings to defaults?",
+                   "Theme, text sizes, dimensions, colors, sketch, view and ribbon. This cannot be undone. "
+                   "Your sketch is not touched.", (("Reset", "reset"), ("Cancel", "cancel")), "cancel") == "reset":
             self.reset_defaults()
 
     def reset_defaults(self):

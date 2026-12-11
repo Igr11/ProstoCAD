@@ -1,43 +1,37 @@
-"""Small panel shown while a sketch plane is being picked: the origin planes as buttons (and Cancel)."""
-from incad.qt import QtCore, QtWidgets, Signal
-from incad.ui import theme as themes
+"""Small panel shown while a sketch plane is being picked: the origin planes as buttons (and Cancel).
+ProstoCAD 0.18: in the new windows' style (a card, the hint grey, Cancel at the bottom), moved by its head."""
+from incad.qt import QtWidgets, Signal
+from incad.ui import kit
 
 PLANES = (("XY_Plane", "XY · Top"), ("XZ_Plane", "XZ · Front"), ("YZ_Plane", "YZ · Right"))
 
 
-class PlanePanel(QtWidgets.QFrame):
+class PlanePanel(kit.fw().Panel):
     picked = Signal(str)
     cancelled = Signal()
 
     def __init__(self, theme="light", parent=None):
-        super().__init__(parent)
-        self.setObjectName("InCadPlanePanel")
-        col = QtWidgets.QVBoxLayout(self)
-        title = QtWidgets.QLabel("New sketch on")
-        title.setObjectName("InCadDialogTitle")
-        col.addWidget(title)
-        hint = QtWidgets.QLabel("a plane below, or click a plane or a flat face")
-        col.addWidget(hint)
+        super().__init__("New sketch on", parent, None, kit.palette(theme))
+        lay = self.card()
+        lay.addWidget(self.words("a plane below, or click a plane or a flat face", dim=True))
         row = QtWidgets.QHBoxLayout()
+        row.setSpacing(4)
         self._buttons = {}
         for role, label in PLANES:
-            b = QtWidgets.QPushButton(label, self)
+            b = QtWidgets.QPushButton(label)
+            b.setObjectName("FwButton")
+            b.setAutoDefault(False)
             b.clicked.connect(lambda _=False, r=role: self.picked.emit(r))
-            row.addWidget(b)
+            row.addWidget(b, 1)
             self._buttons[role] = b
-        col.addLayout(row)
-        cancel = QtWidgets.QPushButton("Cancel", self)
-        cancel.clicked.connect(self.cancelled.emit)
-        col.addWidget(cancel, 0, QtCore.Qt.AlignRight)
-        self.set_theme(theme)
+        lay.addLayout(row)
+        self.cancel_button = self.button("Cancel", self.cancelled.emit)
 
-    def button(self, role):
-        return self._buttons[role]
+    def button(self, role, *more, **kw):
+        """A plane's button (XY_Plane …); other words: a button at the bottom, as every hand-made window."""
+        if role in getattr(self, "_buttons", {}) and not more and not kw:
+            return self._buttons[role]
+        return kit.fw().Panel.button(self, role, *more, **kw)
 
     def set_theme(self, theme):
-        p = themes.PALETTES[theme]
-        self.setStyleSheet(
-            "QFrame#InCadPlanePanel {{ background: {panel}; border: 1px solid {border}; border-radius: 9px; }}"
-            " QLabel {{ color: {text}; }} QLabel#InCadDialogTitle {{ font-weight: 600; }}"
-            " QPushButton {{ background: {panel_alt}; color: {text}; border: 1px solid {border}; border-radius: 6px;"
-            " padding: 4px 12px; }} QPushButton:hover {{ border-color: {accent}; }}".format(**p))
+        self.restyle(kit.palette(theme))

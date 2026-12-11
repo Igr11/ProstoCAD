@@ -10,6 +10,7 @@ import threading
 from incad import host
 from incad.core import log, prefs, updates
 from incad.qt import QtCore, QtGui, QtWidgets
+from incad.ui import kit
 
 TITLE = "Check for Updates"
 START_DELAY_MS = 20000  # after start: the window is settled, the first file open
@@ -54,41 +55,37 @@ def answer(parent, info, error, quiet=False, exec_dialog=True):
     if error is not None or info is None:
         log.logger().info("Update check: %s", error)
         if not quiet:
-            QtWidgets.QMessageBox.information(parent, TITLE, "GitHub could not be reached (%s). Try again later, or "
-                                              "look at prostocad.com." % (error or "no answer"))
+            kit.tell(parent, TITLE, "GitHub could not be reached (%s). Try again later, or look at prostocad.com."
+                     % (error or "no answer"))
         return None
     current = host.version()
     if not updates.newer(info["version"], current):
         log.logger().info("Update check: %s %s is the newest", product, current)
         if not quiet:
-            QtWidgets.QMessageBox.information(parent, TITLE, "You have the newest %s (%s)." % (product, current))
+            kit.tell(parent, TITLE, "You have the newest %s (%s)." % (product, current))
         return None
     if quiet and prefs.update_skipped() == info["version"]:
         return None
-    box = QtWidgets.QMessageBox(parent)
-    box.setWindowTitle(TITLE)
-    box.setIcon(QtWidgets.QMessageBox.Information)
-    box.setText("%s %s is out — you have %s." % (product, info["version"], current))
-    box.setInformativeText("Download it now? It goes into your Downloads folder; you install it when you are ready."
-                           if info["asset"] else "Its page has the files.")
-    get = box.addButton("Download" if info["asset"] else "Open Page", QtWidgets.QMessageBox.AcceptRole)
-    news = box.addButton("What's New", QtWidgets.QMessageBox.HelpRole)
-    skip = box.addButton("Skip This Version", QtWidgets.QMessageBox.DestructiveRole) if quiet else None
-    box.addButton("Later", QtWidgets.QMessageBox.RejectRole)
-    box.setDefaultButton(get)
+    buttons = [("Download" if info["asset"] else "Open Page", "get"), ("What's New", "news")]
+    if quiet:
+        buttons.append(("Skip This Version", "skip"))
+    buttons.append(("Later", "later"))
+    box = kit.fw().Message(TITLE, "%s %s is out — you have %s." % (product, info["version"], current),
+                           "Download it now? It goes into your Downloads folder; you install it when you are ready."
+                           if info["asset"] else "Its page has the files.", buttons, "get", "later",
+                           kit._parent(parent), kit.palette())
     box.setObjectName("InCadUpdateBox")
     if not exec_dialog:
         return box
-    box.exec()
-    pressed = box.clickedButton()
-    if pressed is get:
+    pressed = box.exec()
+    if pressed == "get":
         if info["asset"]:
             fetch(parent, info)
         else:
             QtGui.QDesktopServices.openUrl(QtCore.QUrl(info["page"]))
-    elif pressed is news:
+    elif pressed == "news":
         QtGui.QDesktopServices.openUrl(QtCore.QUrl(info["page"]))
-    elif skip is not None and pressed is skip:
+    elif pressed == "skip":
         prefs.set_update_skipped(info["version"])
     return box
 
@@ -116,7 +113,7 @@ def fetch(parent, info):
         except Exception as e:
             dlg.close()
             log.logger().warning("Update download failed: %s", e)
-            QtWidgets.QMessageBox.warning(parent, TITLE, "The download failed (%s). Its page: %s" % (e, info["page"]))
+            kit.tell(parent, TITLE, "The download failed (%s). Its page: %s" % (e, info["page"]))
             return None
         dlg.close()
         if got is None:
@@ -129,8 +126,7 @@ def fetch(parent, info):
             host.reveal(dest)
     except Exception:
         pass
-    QtWidgets.QMessageBox.information(parent, TITLE, "Downloaded into Downloads: %s.\n\n%s"
-                                      % (name, updates.install_hint(name)))
+    kit.tell(parent, TITLE, "Downloaded into Downloads: %s." % name, updates.install_hint(name))
     return dest
 
 

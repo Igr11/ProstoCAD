@@ -1,44 +1,30 @@
-"""Section view controls (Inventor's slice): offset along the plane's normal, flip, done / off."""
-from incad.qt import QtCore, QtWidgets, Signal
-from incad.ui import theme as themes
+"""Section view controls (Inventor's slice): offset along the plane's normal, flip, done / off.
+ProstoCAD 0.18 (the user, 2026-12-11): in the new windows' style — a card, the offset as the feature windows' size
+(typed or a formula, its dot pulled, the wheel, ↑ ↓ a millimetre) with the slider over the whole part, Flip, and
+Done / Off at the bottom; moved by its head."""
+from incad.qt import QtCore, Signal
+from incad.ui import kit
 
 
-class SectionPanel(QtWidgets.QFrame):
+class SectionPanel(kit.fw().Panel):
     changed = Signal(float, bool)  # offset (mm), flipped
     done = Signal()
     off = Signal()
+    spot = None  # where the user last left it
 
-    def __init__(self, theme="light", parent=None, reach=50.0):
-        super().__init__(parent)
-        self.setObjectName("InCadSectionPanel")
-        col = QtWidgets.QVBoxLayout(self)
-        title = QtWidgets.QLabel("Section")
-        title.setObjectName("InCadDialogTitle")
-        col.addWidget(title)
-        row = QtWidgets.QHBoxLayout()
-        row.addWidget(QtWidgets.QLabel("Offset"))
-        self.slider = QtWidgets.QSlider(QtCore.Qt.Horizontal, self)
-        self.slider.setRange(-int(reach * 10), int(reach * 10))  # tenths of a mm
-        self.slider.setValue(0)
-        self.slider.setMinimumWidth(180)
-        row.addWidget(self.slider, 1)
-        self.offset = QtWidgets.QDoubleSpinBox(self)
-        self.offset.setRange(-10000.0, 10000.0)
-        self.offset.setDecimals(2)
-        self.offset.setSuffix(" mm")
-        self.offset.setSingleStep(1.0)
-        row.addWidget(self.offset)
-        col.addLayout(row)
-        row2 = QtWidgets.QHBoxLayout()
-        self.flip = QtWidgets.QCheckBox("Flip", self)
-        row2.addWidget(self.flip)
-        row2.addStretch(1)
-        self.off_button = QtWidgets.QPushButton("Off", self)
-        self.done_button = QtWidgets.QPushButton("Done", self)
-        self.done_button.setDefault(True)
-        row2.addWidget(self.off_button)
-        row2.addWidget(self.done_button)
-        col.addLayout(row2)
+    def __init__(self, theme="light", parent=None, reach=50.0, span=None):
+        """span: (lowest, highest) offset in mm — the part's own extent along the normal; else ± reach."""
+        super().__init__("Section", parent, None, kit.palette(theme))
+        lay = self.card()
+        self.offset = self.value_box("offset", 0.0, "mm", 1.0, signed=True)
+        lay.addWidget(self.row("Offset", self.offset))
+        lo, hi = span if span is not None else (-reach, reach)
+        self.slider = self.slider_(lo, hi)
+        lay.addWidget(self.slider)
+        self.flip = self.check("Flip")
+        lay.addWidget(self.flip)
+        self.done_button = self.button("Done", main=True)
+        self.off_button = self.button("Off")
         self._syncing = False
         self._timer = QtCore.QTimer(self)  # the view follows the slider a moment after it stops moving
         self._timer.setSingleShot(True)
@@ -50,16 +36,18 @@ class SectionPanel(QtWidgets.QFrame):
         self.flip.toggled.connect(lambda _on: self._emit())
         self.done_button.clicked.connect(self.done.emit)
         self.off_button.clicked.connect(self.off.emit)
-        self.set_theme(theme)
+
+    def slider_(self, lo, hi):
+        s = self.slider(int(round(lo * 10)), int(round(hi * 10)), 0)  # tenths of a mm
+        s.setMinimumWidth(180)
+        return s
 
     def set_theme(self, theme):
-        p = themes.PALETTES[theme]
-        self.setStyleSheet(
-            "QFrame#InCadSectionPanel {{ background: {panel}; border: 1px solid {border}; border-radius: 8px; }}"
-            " QLabel {{ color: {text}; }} QLabel#InCadDialogTitle {{ font-weight: 600; font-size: 14px; }}"
-            " QCheckBox {{ color: {text}; }} QDoubleSpinBox {{ background: {panel_alt}; color: {text}; border: 1px solid {border};"
-            " border-radius: 4px; padding: 2px 4px; }} QPushButton {{ background: {panel_alt}; color: {text}; border: 1px solid {border};"
-            " border-radius: 6px; padding: 4px 14px; }} QPushButton:default {{ background: {accent}; color: {selection_text}; }}".format(**p))
+        self.restyle(kit.palette(theme))
+
+    def moved(self, done=False):
+        if done:
+            SectionPanel.spot = self.pos()
 
     def _from_slider(self, tenths):
         if self._syncing:

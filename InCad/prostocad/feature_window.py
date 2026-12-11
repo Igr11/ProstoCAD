@@ -257,6 +257,11 @@ def _mix(a, b, t):
     return QtGui.QColor(*[round(x + (y - x) * t) for x, y in zip(a.getRgb()[:3], b.getRgb()[:3])]).name()
 
 
+def pal():
+    """The colours the windows are drawn in (the host's theme, theme.HOST)."""
+    return theme.cur()
+
+
 FONTS = None  # the Text window's font list, if a host gives its own (ProstoCAD 0.18 New Sketch: the fonts the part can
 # build its letters from); otherwise the computer's fonts as Qt knows them
 
@@ -394,7 +399,7 @@ class Combo(QtWidgets.QComboBox):
         g = QtGui.QPainter(self)
         g.setRenderHint(QtGui.QPainter.Antialiasing)
         g.setPen(Qt.NoPen)
-        g.setBrush(QtGui.QColor(theme.cur()["text_dim"]))
+        g.setBrush(QtGui.QColor(pal()["text_dim"]))
         x, y = self.width() - 13.0, self.height() / 2 - 1.5
         g.drawPolygon([QtCore.QPointF(x, y), QtCore.QPointF(x + 7, y), QtCore.QPointF(x + 3.5, y + 4)])
         g.end()
@@ -679,7 +684,7 @@ class FeatureWindow(QtWidgets.QFrame):
                                     "QScrollBar:vertical { background: transparent; width: 7px; margin: 0; }"
                                     "QScrollBar::handle:vertical { background: %s; border-radius: 3px; min-height: 24px; }"
                                     "QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page"
-                                    " { background: transparent; border: none; height: 0; }" % theme.cur()["text_dim"])
+                                    " { background: transparent; border: none; height: 0; }" % pal()["text_dim"])
             self.area.viewport().setAutoFillBackground(False)
             self.area.setWidget(inner)
             col.addWidget(self.area)
@@ -1293,7 +1298,7 @@ class FeatureWindow(QtWidgets.QFrame):
 
     def note(self, text):
         """A plain line above OK: what to do next, not what is wrong."""
-        self.warn.setStyleSheet("color: %s; padding: 6px 10px 0 10px;" % theme.cur()["text_dim"])
+        self.warn.setStyleSheet("color: %s; padding: 6px 10px 0 10px;" % pal()["text_dim"])
         self.warn.setText(text or "")
         self.warn.setVisible(bool(text))
 
@@ -1343,3 +1348,463 @@ class FeatureWindow(QtWidgets.QFrame):
             self.finished.emit(self.name, "cancel")
         else:
             super().keyPressEvent(e)
+
+
+# ===================== windows made by hand in the feature windows' look =====================
+# (ProstoCAD 0.18, the user 2026-12-11: every window in the new style.) A Panel stands over the view as the feature
+# windows do; a Dialog stands in the middle of the screen and waits for its answer; ask / tell / get_text / get_item
+# replace the system's message boxes. They build from the same pieces: a head, cards, a line for what is wrong or what
+# to do, and buttons whose words say what they do (Done / Off, Save / Don't Save), the first one in the accent colour.
+
+def kit_qss(p):
+    """What the hand-made windows add to the feature windows' style: one-line fields, tables, colour tiles."""
+    c = colours(p)
+    return qss(p) + list_style(p) + f"""
+QLineEdit#FwLine {{ background: {c['fld']}; border: 1px solid {c['fld_line']}; border-radius: 6px; padding: 2px 7px;
+    color: {p['text']}; selection-background-color: {p['accent']}; }}
+QLineEdit#FwLine:focus {{ border-color: {p['accent']}; }}
+QLineEdit#FwLine[wrong="true"] {{ border-color: {p['end_of_part']}; }}
+QLineEdit#FwLine:read-only {{ color: {p['text_dim']}; }}
+QLineEdit#FwLine:disabled {{ color: {p['text_dim']}; }}
+QPlainTextEdit#FwText:disabled {{ color: {p['text_dim']}; }}
+QLabel#FwWords {{ color: {p['text']}; background: transparent; }}
+QLabel#FwDim {{ color: {p['text_dim']}; background: transparent; }}
+QLabel#FwDim a, QLabel#FwWords a {{ color: {p['accent']}; }}
+QLabel#FwError {{ color: #ff6b5e; background: transparent; }}
+QLabel#FwValueText {{ color: {p['text']}; background: transparent; }}
+QPushButton#FwClose {{ background: transparent; border: none; color: {p['text_dim']}; padding: 0 5px; }}
+QPushButton#FwClose:hover {{ color: {p['text']}; }}
+QPushButton#FwButton:hover:enabled {{ border-color: {p['accent']}; }}
+QPushButton#FwButton:checked {{ background: {c['on']}; border-color: {c['on_line']}; }}
+QToolButton#FwSwatch {{ border: 1px solid {c['line']}; border-radius: 4px; }}
+QToolButton#FwSwatch:checked {{ border: 2px solid {p['accent']}; }}
+QFrame#FwChip {{ border: 1px solid {c['line']}; border-radius: 4px; }}
+QAbstractItemView#FwTable QLineEdit {{ background: {c['fld']}; border: 1px solid {p['accent']}; border-radius: 3px;
+    padding: 0 4px; color: {p['text']}; }}
+QScrollArea#FwArea, QWidget#FwBody {{ background: transparent; }}
+"""
+
+
+class _Kit:
+    """The pieces every hand-made window builds from (a mixin: Panel is a QFrame, Dialog a QDialog)."""
+
+    WIDTH = 286
+
+    def _kit(self, title, width, p):
+        self.p = p if p is not None else pal()
+        self.title_text = title
+        px = QtWidgets.QApplication.font().pixelSize()
+        self.scale = (px if px > 0 else theme.FONT_PX) / theme.FONT_PX
+        self.fm = QtGui.QFontMetrics(QtWidgets.QApplication.font())
+        self.full_w = round((width or self.WIDTH) * self.scale) if width != 0 else 0
+        self.box_h = max(FeatureWindow.BOX_H, self.fm.height() + 8)
+        self.setObjectName("FwWin")
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.col = QtWidgets.QVBoxLayout(self)
+        self.col.setContentsMargins(0, 0, 0, 0)
+        self.col.setSpacing(0)
+        self.head = None
+        self.title_label = None
+        self.body = QtWidgets.QVBoxLayout()
+        self.body.setContentsMargins(7, 7, 7, 0)
+        self.body.setSpacing(7)
+        self.col.addLayout(self.body)
+        self.warn = QtWidgets.QLabel()
+        self.warn.setObjectName("FwWarn")
+        self.warn.setWordWrap(True)
+        self.warn.setTextFormat(Qt.RichText)
+        self.warn.setOpenExternalLinks(True)
+        self.warn.hide()
+        self.col.addWidget(self.warn)
+        self.foot = QtWidgets.QHBoxLayout()
+        self.foot.setContentsMargins(9, 8, 9, 9)
+        self.foot.setSpacing(6)
+        self.foot.addStretch(1)
+        self._left = 0  # buttons before the stretch
+        self.col.addLayout(self.foot)
+        self.restyle(self.p)
+
+    def restyle(self, p):
+        self.p = p
+        self.setStyleSheet(theme.qss(p) + kit_qss(p))
+
+    # ----- the head: its title, moved by it; a ✕ when the window has no button that closes it -----
+    def add_head(self, title=None, close=None):
+        h = QtWidgets.QFrame()
+        h.setObjectName("FwHead")
+        r = QtWidgets.QHBoxLayout(h)
+        r.setContentsMargins(10, 4, 4, 4)
+        self.title_label = QtWidgets.QLabel(title if title is not None else self.title_text)
+        self.title_label.setObjectName("FwTitle")
+        r.addWidget(self.title_label, 1)
+        self.close_button = None
+        if close is not None:
+            b = QtWidgets.QPushButton("✕")
+            b.setObjectName("FwClose")
+            b.setFocusPolicy(Qt.NoFocus)
+            b.setToolTip("Close")
+            b.clicked.connect(lambda _=False: close())
+            r.addWidget(b)
+            self.close_button = b
+        h.mousePressEvent = self._head_press
+        h.mouseMoveEvent = self._head_move
+        h.mouseReleaseEvent = self._head_release
+        self.col.insertWidget(0, h)
+        self.head = h
+        return h
+
+    def set_title(self, text):
+        self.title_text = text
+        if self.title_label is not None:
+            self.title_label.setText(text)
+        self.setWindowTitle(text)
+
+    def _head_press(self, e):
+        pass
+
+    def _head_move(self, e):
+        pass
+
+    def _head_release(self, e):
+        pass
+
+    # ----- cards and what goes in them -----
+    def card(self, heading=None, stretch=0):
+        """A rounded group; its layout is returned to put rows in."""
+        card = QtWidgets.QFrame()
+        card.setObjectName("FwCard")
+        if self.full_w:
+            card.setMinimumWidth(self.full_w - 14)
+        c = QtWidgets.QVBoxLayout(card)
+        c.setContentsMargins(8, 7, 8, 8)
+        c.setSpacing(5)
+        if heading:
+            h = QtWidgets.QLabel(heading)
+            h.setObjectName("FwHeading")
+            h.setWordWrap(True)
+            c.addWidget(h)
+        self.body.addWidget(card, stretch)
+        return c
+
+    def words(self, text, dim=False, rich=False, wrap=True):
+        """A line of words: plain (text colour) or a hint (dim)."""
+        lab = QtWidgets.QLabel(text)
+        lab.setObjectName("FwDim" if dim else "FwWords")
+        lab.setWordWrap(wrap)
+        if rich:
+            lab.setTextFormat(Qt.RichText)
+            lab.setOpenExternalLinks(True)
+        return lab
+
+    def name_label(self, text, width=None):
+        lab = QtWidgets.QLabel(text)
+        lab.setObjectName("FwLabel")
+        lab.setMinimumHeight(self.box_h)
+        if width:
+            lab.setFixedWidth(width)
+        return lab
+
+    def row(self, label, *widgets, width=None, stretch=-1):
+        """A row: its name in the dim colour, then its fields (a field may be a layout); the one at `stretch` takes
+        the room left."""
+        w = QtWidgets.QWidget()
+        r = QtWidgets.QHBoxLayout(w)
+        r.setContentsMargins(0, 0, 0, 0)
+        r.setSpacing(6)
+        if label is not None:
+            r.addWidget(self.name_label(label, width), 0, Qt.AlignTop if width else Qt.AlignVCenter)
+        for i, x in enumerate(widgets):
+            k = 1 if i == stretch % len(widgets) else 0
+            r.addLayout(x, k) if isinstance(x, QtWidgets.QLayout) else r.addWidget(x, k)
+        return w
+
+    def line_edit(self, text="", placeholder=""):
+        e = QtWidgets.QLineEdit(text)
+        e.setObjectName("FwLine")
+        e.setMinimumHeight(self.box_h)
+        if placeholder:
+            e.setPlaceholderText(placeholder)
+        return e
+
+    def text_box(self, text="", placeholder="", height=None):
+        b = QtWidgets.QPlainTextEdit(text)
+        b.setObjectName("FwText")
+        b.setTabChangesFocus(True)
+        if placeholder:
+            b.setPlaceholderText(placeholder)
+        b.setMinimumHeight(height or self.box_h * 3)
+        return b
+
+    def check(self, text, on=False):
+        b = QtWidgets.QCheckBox(text)
+        b.setObjectName("FwCheck")
+        b.setChecked(on)
+        return b
+
+    def tile_bar(self, choices, current=None, on_pick=None):
+        """Words in one bar, one on (the feature windows' choice): {value: button}."""
+        t = QtWidgets.QFrame()
+        t.setObjectName("FwTrack")
+        r = QtWidgets.QHBoxLayout(t)
+        r.setContentsMargins(2, 2, 2, 2)
+        r.setSpacing(2)
+        group = QtWidgets.QButtonGroup(t)
+        tiles = {}
+        for value, text in choices:
+            b = QtWidgets.QPushButton(text)
+            b.setObjectName("FwTile")
+            b.setCheckable(True)
+            b.setChecked(value == current)
+            b.setFocusPolicy(Qt.NoFocus)
+            b.setMinimumHeight(self.box_h - 4)
+            b.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
+            group.addButton(b)
+            if on_pick is not None:
+                b.clicked.connect(lambda _=False, v=value: on_pick(v))
+            tiles[value] = b
+            r.addWidget(b, 1)
+        t.tiles = tiles
+        t.group = group
+        return t
+
+    def value_box(self, key, default=0.0, unit="mm", step=1.0, signed=False):
+        """A size as in the feature windows: typed (a formula too), its dot pulled, the wheel, ↑ ↓."""
+        b = Value(F(key, key, "value", default=default, unit=unit, step=step, signed=signed))
+        b.setFixedHeight(self.box_h)
+        return b
+
+    def slider(self, lo, hi, value=0):
+        s = QtWidgets.QSlider(Qt.Horizontal)
+        s.setObjectName("FwSlider")
+        s.setRange(int(lo), int(hi))
+        s.setValue(int(value))
+        s.setMinimumHeight(self.box_h)
+        return s
+
+    def table(self, columns, header=True):
+        """A table in a card's colours: rows as far apart as in the other lists, cells edited in place."""
+        t = QtWidgets.QTableWidget(0, len(columns))
+        t.setObjectName("FwTable")
+        t.setHorizontalHeaderLabels(list(columns))
+        t.horizontalHeader().setVisible(header)
+        t.verticalHeader().setVisible(False)
+        t.verticalHeader().setDefaultSectionSize(list_row())
+        t.setShowGrid(False)
+        t.setFrameShape(QtWidgets.QFrame.NoFrame)
+        t.setStyleSheet(list_style(self.p) + "QAbstractItemView#FwTable QLineEdit { background: %s; border: 1px solid %s;"
+                        " border-radius: 3px; padding: 0 4px; color: %s; }"
+                        % (colours(self.p)["fld"], self.p["accent"], self.p["text"]))
+        return t
+
+    def swatch(self, colour, size=22, checkable=True):
+        """A colour tile (Appearance's colours)."""
+        b = QtWidgets.QToolButton()
+        b.setObjectName("FwSwatch")
+        b.setFixedSize(size, size)
+        b.setCheckable(checkable)
+        b.setFocusPolicy(Qt.NoFocus)
+        b.setToolTip(colour)
+        b.setStyleSheet("QToolButton#FwSwatch { background: %s; }" % colour)
+        return b
+
+    # ----- the line above the buttons, the buttons -----
+    def say(self, text):
+        """What is wrong, in red; None takes it away."""
+        self.warn.setStyleSheet("color: #ff6b5e; padding: 6px 10px 0 10px;")
+        self.warn.setText(text or "")
+        self.warn.setVisible(bool(text))
+
+    def note(self, text):
+        """What to do next, in grey."""
+        self.warn.setStyleSheet("color: %s; padding: 6px 10px 0 10px;" % self.p["text_dim"])
+        self.warn.setText(text or "")
+        self.warn.setVisible(bool(text))
+
+    def button(self, text, do=None, main=False, aside=False):
+        """A button at the bottom: main ones in the accent colour; the first ones on the left (as OK and Cancel stand
+        in the feature windows), aside ones on the right (as Apply +)."""
+        b = QtWidgets.QPushButton(text)
+        b.setObjectName("FwOk" if main else "FwButton")
+        b.setAutoDefault(False)
+        if do is not None:
+            b.clicked.connect(lambda _=False: do())
+        if aside:
+            self.foot.addWidget(b)
+        else:
+            self.foot.insertWidget(self._left, b)
+            self._left += 1
+        if main:
+            self.main_button = b
+        return b
+
+
+class Panel(QtWidgets.QFrame, _Kit):
+    """A hand-made window over the view: moved by its head, kept inside the view, Esc does what escape() says."""
+
+    def __init__(self, title, parent=None, width=None, p=None, head=True, close=None):
+        super().__init__(parent)
+        self._drag = None
+        self.main_button = None
+        self.on_escape = None
+        self._kit(title, width, p)
+        if head:
+            self.add_head(title, close)
+
+    def _head_press(self, e):
+        if e.button() == Qt.LeftButton:
+            self._drag = e.globalPosition().toPoint() - self.pos()
+
+    def _head_move(self, e):
+        if self._drag is not None and self.parentWidget() is not None:
+            at = e.globalPosition().toPoint() - self._drag
+            box = self.parentWidget().rect()
+            top = getattr(self.parentWidget(), "window_top", 0)
+            self.move(max(0, min(at.x(), box.width() - self.width())), max(top, min(at.y(), box.height() - 40)))
+            self.moved()
+
+    def _head_release(self, _e):
+        if self._drag is not None:
+            self.moved(done=True)
+        self._drag = None
+
+    def moved(self, done=False):
+        """Told when the user moves it by its head (a host keeps the spot)."""
+
+    def place(self, pos):
+        """Where it may stand: whole in the view as far as it fits, its title always there to take hold of."""
+        self.adjustSize()
+        view = self.parentWidget()
+        if view is None:
+            self.move(pos)
+            return
+        low = getattr(view, "window_top", 8)
+        left = getattr(view, "left_inset", 0) + 6
+        x = min(max(pos.x(), left), max(left, view.width() - self.width() - 6))
+        y = max(low, min(pos.y(), view.height() - self.height() - 6))
+        self.move(x, y)
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Escape and self.on_escape is not None:
+            self.on_escape()
+            return
+        super().keyPressEvent(e)
+
+
+class Dialog(QtWidgets.QDialog, _Kit):
+    """A hand-made window in the middle of the screen that waits for its answer (exec). Esc is Cancel, Enter the
+    main button; on Windows its title bar is dark with a dark theme."""
+
+    def __init__(self, title, parent=None, width=None, p=None):
+        super().__init__(parent if parent is not None else QtWidgets.QApplication.activeWindow())
+        self.main_button = None
+        self.setWindowTitle(title)
+        self._kit(title, width, p)
+        self.col.setSizeConstraint(QtWidgets.QLayout.SetMinimumSize)
+
+    def button(self, text, do=None, main=False, aside=False):
+        b = _Kit.button(self, text, do, main, aside)
+        if main:
+            b.setDefault(True)
+            b.setAutoDefault(True)
+        return b
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if self.main_button is not None and self.main_button.isEnabled() and self.focusWidget() is None:
+            self.main_button.setFocus()
+        try:
+            from incad import host
+            host.dark_title_bar(self, self.p["name"] != "light")
+        except Exception:
+            pass
+
+
+class Message(Dialog):
+    """A question or a word to the user: its text, a grey line under it, a field or a list when it asks for one, and
+    buttons that say what they do. exec() → the key of the button clicked; Esc or the window closed → `escape`."""
+
+    def __init__(self, title, text, info="", buttons=(("OK", "ok"),), default=None, escape=None, parent=None,
+                 p=None, field=None, items=None, current=0, width=380):
+        super().__init__(title, parent, width, p)
+        self.answer = escape
+        self.escape_key = escape
+        lay = self.card()
+        self.text_label = self.words(text)
+        self.text_label.setTextFormat(Qt.PlainText if not str(text).lstrip().startswith("<") else Qt.RichText)
+        self.text_label.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.LinksAccessibleByMouse)
+        self.text_label.setOpenExternalLinks(True)
+        lay.addWidget(self.text_label)
+        self.info_label = None
+        if info:
+            self.info_label = self.words(info, dim=True)
+            self.info_label.setTextFormat(Qt.PlainText if not str(info).lstrip().startswith("<") else Qt.RichText)
+            self.info_label.setOpenExternalLinks(True)
+            lay.addWidget(self.info_label)
+        self.field = None
+        if field is not None:
+            self.field = self.line_edit(field)
+            self.field.selectAll()
+            lay.addWidget(self.field)
+        self.combo = None
+        if items is not None:
+            self.combo = Combo()
+            self.combo.setObjectName("FwCombo")
+            self.combo.setFixedHeight(self.box_h)
+            self.combo.addItems(list(items))
+            self.combo.setCurrentIndex(max(0, min(current, len(items) - 1)))
+            lay.addWidget(self.combo)
+        self.keys = {}
+        default = default if default is not None else (buttons[0][1] if buttons else None)
+        for text_b, key in buttons:
+            b = self.button(text_b, lambda k=key: self._chosen(k), main=key == default)
+            self.keys[b] = key
+
+    def _chosen(self, key):
+        self.answer = key
+        self.accept()
+
+    def reject(self):
+        self.answer = self.escape_key
+        super().reject()
+
+    def text(self):
+        return self.text_label.text()
+
+    def buttons(self):
+        return list(self.keys)
+
+    def exec(self):
+        if self.field is not None:
+            QtCore.QTimer.singleShot(0, lambda: (self.field.setFocus(), self.field.selectAll()))
+        super().exec()
+        return self.answer
+
+
+def ask(parent, title, text, info="", buttons=(("OK", "ok"), ("Cancel", "cancel")), default=None, escape="cancel",
+        p=None):
+    """A question with its own buttons; the key of the one clicked (Esc: `escape`)."""
+    return Message(title, text, info, buttons, default, escape, parent, p).exec()
+
+
+def tell(parent, title, text, info="", p=None):
+    """A word to the user with OK."""
+    Message(title, text, info, (("OK", "ok"),), "ok", "ok", parent, p).exec()
+
+
+def yes_no(parent, title, text, info="", yes="Yes", no="No", p=None, default_yes=True):
+    return ask(parent, title, text, info, ((yes, "yes"), (no, "no")), "yes" if default_yes else "no", "no", p) == "yes"
+
+
+def get_text(parent, title, label, text="", p=None):
+    """(words typed, True) or ("", False) on Cancel — as QInputDialog.getText."""
+    m = Message(title, label, "", (("OK", "ok"), ("Cancel", "cancel")), "ok", "cancel", parent, p, field=text)
+    ok = m.exec() == "ok"
+    return (m.field.text() if ok else "", ok)
+
+
+def get_item(parent, title, label, items, current=0, p=None):
+    """(the item chosen, True) or ("", False) on Cancel — as QInputDialog.getItem (not editable)."""
+    m = Message(title, label, "", (("OK", "ok"), ("Cancel", "cancel")), "ok", "cancel", parent, p, items=items,
+                current=current)
+    ok = m.exec() == "ok"
+    return (m.combo.currentText() if ok else "", ok)

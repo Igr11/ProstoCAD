@@ -1,84 +1,47 @@
 """The sketch's Constraints window: the list (type, what it ties, value), a filter header, Select all / Delete
 selected / close. Rows come in as plain tuples (index, type, text, value, locked); no FreeCAD here."""
 from incad.qt import QtCore, QtWidgets, Signal
-from incad.ui import theme as themes
+from incad.ui import kit
 
 
-class ConstraintsPanel(QtWidgets.QFrame):
+class ConstraintsPanel(kit.fw().Panel):
+    """ProstoCAD 0.18: in the new windows' style — its head (the sketch's name, ✕), the filter line grey over the
+    list in a card, the line for what went wrong, Select all and Delete selected at the bottom; moved by its head."""
     delete_requested = Signal(list)
     highlight = Signal(int)  # -1: nothing
     show_all = Signal()
     closed = Signal()
 
     def __init__(self, theme="light", parent=None):
-        super().__init__(parent)
-        self.setObjectName("InCadConstraintsPanel")
+        super().__init__("", parent, 380, kit.palette(theme), close=lambda: self.closed.emit())
         self.setFocusPolicy(QtCore.Qt.StrongFocus)
-        col = QtWidgets.QVBoxLayout(self)
-        top = QtWidgets.QHBoxLayout()
-        self.title = QtWidgets.QLabel("")
-        self.title.setObjectName("InCadDialogTitle")
-        top.addWidget(self.title, 1)
-        self.close_button = QtWidgets.QToolButton(self)
-        self.close_button.setText("✕")
-        self.close_button.clicked.connect(self.closed.emit)
-        top.addWidget(self.close_button)
-        col.addLayout(top)
-        self.header = QtWidgets.QLabel("")
-        col.addWidget(self.header)
+        self.title = self.title_label
+        lay = self.card(stretch=1)
+        self.header = self.words("", dim=True)
+        lay.addWidget(self.header)
         self.table = QtWidgets.QTreeWidget(self)
         self.table.setColumnCount(3)
         self.table.setHeaderHidden(True)
         self.table.setRootIsDecorated(False)
         self.table.setMinimumSize(360, 240)
+        self.table.setFrameShape(QtWidgets.QFrame.NoFrame)
         self.table.currentItemChanged.connect(self._current_changed)
         self.table.itemChanged.connect(self._item_changed)
         self._rows = None      # what is listed now (a refresh with the same rows changes nothing)
         self._checked = set()  # checked constraint indices, kept while a filter hides them
-        col.addWidget(self.table, 1)
-        self.message = QtWidgets.QLabel("")
-        self.message.setWordWrap(True)
-        col.addWidget(self.message)
-        row = QtWidgets.QHBoxLayout()
-        self.select_all_button = QtWidgets.QPushButton("Select all", self)
-        self.delete_button = QtWidgets.QPushButton("Delete selected", self)
-        self.select_all_button.clicked.connect(self._select_all)
-        self.delete_button.clicked.connect(self._delete)
-        row.addWidget(self.select_all_button)
-        row.addStretch(1)
-        row.addWidget(self.delete_button)
-        col.addLayout(row)
+        lay.addWidget(self.table, 1)
+        self.message = self.warn
+        self.select_all_button = self.button("Select all", self._select_all)
+        self.delete_button = self.button("Delete selected", self._delete, main=True, aside=True)
         self._theme = theme
-        self._drag = None
         self.set_theme(theme)
 
-    # ----- moving: the title row (or any bare spot) drags the window inside the view, as a feature dialog -----
-    spot = None  # QPoint where the user last left it, kept for the next sketch
+    # ----- moving: by its head inside the view, as a feature window; the spot kept for the next sketch -----
+    spot = None  # QPoint where the user last left it
 
-    def mousePressEvent(self, event):
-        child = self.childAt(event.position().toPoint())
-        if event.button() == QtCore.Qt.LeftButton and (child is None or isinstance(child, QtWidgets.QLabel)):
-            self._drag = event.globalPosition().toPoint() - self.pos()
-            self.setCursor(QtCore.Qt.ClosedHandCursor)
-            event.accept()
-            return
-        super().mousePressEvent(event)
-
-    def mouseMoveEvent(self, event):
-        if getattr(self, "_drag", None) is not None:
-            self.move(self.kept_inside(event.globalPosition().toPoint() - self._drag))
-            event.accept()
-            return
-        super().mouseMoveEvent(event)
-
-    def mouseReleaseEvent(self, event):
-        if getattr(self, "_drag", None) is not None:
-            self._drag = None
-            self.unsetCursor()
+    def moved(self, done=False):
+        if done:
             ConstraintsPanel.spot = self.pos()
-            event.accept()
-            return
-        super().mouseReleaseEvent(event)
 
     def kept_inside(self, point):
         """point moved so the title row stays in the view (never dragged out of reach)."""
@@ -89,19 +52,16 @@ class ConstraintsPanel(QtWidgets.QFrame):
         y = min(max(point.y(), 0), parent.height() - 30)
         return QtCore.QPoint(x, y)
 
-    def place(self):
+    def place(self, pos=None):
         """Where the user last left it (kept inside this view), else the view's top left corner."""
+        self.adjustSize()
         self.move(self.kept_inside(ConstraintsPanel.spot) if ConstraintsPanel.spot is not None else QtCore.QPoint(16, 16))
 
     def set_theme(self, theme):
         self._theme = theme
-        p = themes.PALETTES[theme]
-        self.setStyleSheet(
-            "QFrame#InCadConstraintsPanel {{ background: {panel}; border: 1px solid {border}; border-radius: 8px; }}"
-            " QLabel {{ color: {text}; }} QLabel#InCadDialogTitle {{ font-weight: 600; font-size: 14px; }}"
-            " QTreeWidget {{ background: {panel_alt}; color: {text}; border: 1px solid {border}; }}"
-            " QPushButton, QToolButton {{ background: {panel_alt}; color: {text}; border: 1px solid {border};"
-            " border-radius: 6px; padding: 4px 12px; }}".format(**p))
+        p = kit.palette(theme)
+        self.restyle(p)
+        self.table.setStyleSheet(kit.fw().list_style(p))
 
     # ----- content -----
     def set_rows(self, title, header, rows, reset=False):
@@ -142,9 +102,7 @@ class ConstraintsPanel(QtWidgets.QFrame):
             self.highlight.emit(-1)
 
     def set_message(self, text, ok=False):
-        p = themes.PALETTES[self._theme]
-        self.message.setStyleSheet("color: %s;" % (p["text"] if ok else p["error"]))
-        self.message.setText(text)
+        self.note(text) if ok else self.say(text)
 
     # ----- reading -----
     def _items(self):

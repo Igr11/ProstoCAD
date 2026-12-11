@@ -4,12 +4,26 @@ screen space (dof_handles.HANDLE_PX), dragged by InCad itself through Navigator.
 shows the distance live (like Fusion). The dialog's Distance field follows the drag; a typed value moves it."""
 import math
 
+from incad import host
 from incad.core import dof, gestures, log
 from incad.ui import dof_handles as dh
 from incad.ui import theme as themes
+from incad.qt import viewport_of
 
 NAME = "InCadMoveFaceArrow"
 ARROW_PX = 70  # the arrow's length on screen (logical px), whatever the zoom or the part's size
+STEP, FINE = 1.0, 0.01  # a drag snaps to whole mm; with ⌘ (Ctrl) held, to any value
+FREE_KEY = "⌘" if host.MAC else "Ctrl"
+HINT = "Drag to change the distance (whole mm; hold %s for any value)" % FREE_KEY
+
+
+def snapped(value, fine=None):
+    """A dragged value on the grid: whole mm, or 0.01 mm while ⌘ (Ctrl) is held (`fine` None: ask the keyboard)."""
+    if fine is None:
+        from incad.qt import QtCore, QtWidgets
+        fine = bool(QtWidgets.QApplication.keyboardModifiers() & QtCore.Qt.ControlModifier)
+    step = FINE if fine else STEP
+    return round(round(value / step) * step, 4) + 0.0  # + 0.0: never "-0 mm"
 
 
 def _screen_size(view, viewport, point):
@@ -115,6 +129,11 @@ def _light(nodes, lit, theme):
 
 
 class FaceArrow:
+    """Move Face's arrow; a feature with a distance to drag subclasses it (`_place`, `_value`, `_field`)."""
+    FIELD = "distance"  # the dialog field the drag sets
+    LOWEST = None  # the smallest value the drag gives the field (None: through zero, a face moves either way)
+    HINT = HINT
+
     def __init__(self, shell, session):
         self.shell, self.session = shell, session
         self.root, self._drag, self._label = None, None, ""
@@ -138,6 +157,21 @@ class FaceArrow:
         f = self.session.feature
         return move_face.arrow(f, distance) if f is not None else None
 
+    def _value(self, f):
+        """Where the feature puts the arrow: mm along its normal from where `_place(0)` would draw it."""
+        return f.Distance.Value
+
+    def _field(self, t):
+        """The field's value (mm) for the arrow at `t`."""
+        return t
+
+    def _coord(self, value):
+        """The arrow's place for a field value (mm): `_field` backwards."""
+        return value
+
+    def _usable(self):
+        return self._values().get("extent", "distance") == "distance"
+
     def _values(self):
         dialog = self.session.dialog
         return dialog.values() if dialog is not None else {}
@@ -151,15 +185,14 @@ class FaceArrow:
     def _label_for(self, f, refused=False):
         """The Distance as typed; a formula as its value; nothing with Extent = To; after a refused preview the
         distance the arrow stays at."""
-        values = self._values()
-        if values.get("extent", "distance") != "distance":
+        if not self._usable():
             return ""
-        text = values.get("distance", "")
+        text = self._values().get(self.FIELD, "")
         if refused:
-            return _shown("%g mm" % round(self._built, 4))
+            return _shown("%g mm" % round(self._field(self._built), 4))
         if _mm(text) is not None:
             return _shown(text)
-        return _shown("%g mm" % round(f.Distance.Value, 4))
+        return _shown("%g mm" % round(self._field(self._value(f)), 4))
 
     def refresh(self):
         """Redraw at the feature's current place (after every preview, a theme switch) with the dialog's distance."""
@@ -167,14 +200,14 @@ class FaceArrow:
         f = self.session.feature
         refused = f is not None and "Invalid" in f.State and self._good is not None
         if f is not None and not refused:
-            self._good = f.Distance.Value
+            self._good = self._value(f)
         place, view = self._place(self._good if refused else None), self._active_view()
         if place is None or view is None:
             return
         point, normal = place
         size = None
         try:
-            size = _screen_size(view, view.graphicsView().viewport(), point)
+            size = _screen_size(view, viewport_of(view), point)
         except Exception:
             log.logger().exception("Move Face arrow size")
         if size is None:
@@ -182,14 +215,14 @@ class FaceArrow:
             shape = base.Shape if base is not None and not base.Shape.isNull() else f.Shape
             size = dof.glyph_size(shape.BoundBox.DiagonalLength)
         self._watch_zoom(view)
-        self._built = self._good if refused else f.Distance.Value
+        self._built = self._good if refused else self._value(f)
         if self._drag is None:
             self._label = self._label_for(f, refused)
             self._offset = 0.0
         else:
             self._offset = self._drag[4] - self._built  # a preview landed mid-drag: the arrow stays at the pointer
         try:
-            dpr = view.graphicsView().viewport().devicePixelRatioF()
+            dpr = viewport_of(view).devicePixelRatioF()
         except Exception:
             dpr = 1.0
         self._nodes = _arrow_node(point, normal, size, self._label, self.shell.theme, dpr)
@@ -234,7 +267,7 @@ class FaceArrow:
         if self._geom is None or self._view is None or self.dragging():
             return  # a drag keeps the arrow as it began (the pointer's mm per px are set at the press)
         try:
-            size = _screen_size(self._view, self._view.graphicsView().viewport(), self._geom[0])
+            size = _screen_size(self._view, viewport_of(self._view), self._geom[0])
         except Exception:
             return
         if size is not None and abs(size - self._geom[2]) > 0.01 * self._geom[2]:
@@ -258,10 +291,10 @@ class FaceArrow:
         session = self.session
         if self.root is None or session.dialog is None or getattr(session, "_closed", False):
             return None
-        if self._values().get("extent") != "distance":
+        if not self._usable():
             return None  # To: the arrow shows where the face goes, nothing to drag
         try:
-            if self._view.graphicsView().viewport() != viewport:
+            if viewport_of(self._view) != viewport:
                 return None  # the arrow is in another view
         except Exception:
             return None
@@ -276,7 +309,7 @@ class FaceArrow:
         """The viewport the arrow is (or would be) drawn in: the dialog's document's view."""
         view = self._view or self._active_view()
         try:
-            return view is not None and view.graphicsView().viewport() == viewport
+            return view is not None and viewport_of(view) == viewport
         except Exception:
             return False
 
@@ -298,9 +331,31 @@ class FaceArrow:
             gizmo = self._gizmo()
             return gizmo.hover(view, viewport, x, y) if gizmo is not None else False
         on = self._hit(viewport, x, y) is not None
+        was = self.lit
         self._set_lit(on)
         self._set_cursor(viewport if on else None)
+        if on != was:
+            self._hint(on, viewport, x, y)
         return False
+
+    def _hint(self, on, viewport=None, x=0, y=0):
+        """Over the arrow: how to drag it, at the pointer and in the status bar."""
+        from incad.qt import QtCore, QtWidgets
+        status = getattr(self.shell, "status", None)
+        try:
+            if on:
+                QtWidgets.QToolTip.showText(viewport.mapToGlobal(QtCore.QPoint(int(x), int(y) + 18)), self.HINT,
+                                            viewport)
+            else:
+                QtWidgets.QToolTip.hideText()
+            if status is not None:
+                if on:
+                    self._prompt_before = status._prompt.text()
+                    status.set_prompt(self.HINT)
+                elif status._prompt.text() == self.HINT:
+                    status.set_prompt(getattr(self, "_prompt_before", ""))  # the dialog's own prompt back
+        except RuntimeError:
+            pass
 
     def press(self, view, viewport, x, y):
         if not self._own(viewport):
@@ -316,9 +371,9 @@ class FaceArrow:
         size = self._geom[2]
         per_mm = ((b[0] - a[0]) / size, (b[1] - a[1]) / size)  # screen px per mm along the arrow
         start = self._built + self._offset  # from where the arrow is drawn (a failed preview never makes it jump)
-        typed = _mm(self._values().get("distance"))
-        if typed is not None and abs(typed - start) < 1e-6:
-            start = typed
+        typed = _mm(self._values().get(self.FIELD))
+        if typed is not None and abs(self._coord(typed) - start) < 1e-6:
+            start = self._coord(typed)
         self._drag = [x, y, per_mm, start, start, False]  # press, px per mm, start, now, moved past DRAG_PX
         self._set_lit(True)
         self._set_cursor(viewport, closed=True)
@@ -336,11 +391,14 @@ class FaceArrow:
             if math.hypot(x - x0, y - y0) <= gestures.DRAG_PX:
                 return
             drag[5] = True
-        d = round(start + dh.mm_along((x - x0, y - y0), per_mm), 1) + 0.0  # + 0.0: never "-0 mm"
+        value = snapped(self._field(start + dh.mm_along((x - x0, y - y0), per_mm)))
+        if self.LOWEST is not None:
+            value = max(value, self.LOWEST)
+        d = self._coord(value)
         if d == drag[4] and self._label:
             return
         drag[4] = d
-        text = "%g mm" % d
+        text = "%g mm" % value
         self._label = _shown(text)
         if self._nodes is not None:
             _set_label(self._nodes["label"], self._label)
@@ -350,7 +408,7 @@ class FaceArrow:
         dialog = self.session.dialog
         if dialog is None:
             return
-        dialog.set_values({"distance": text})
+        dialog.set_values({self.FIELD: text})
         try:
             self.session._changed(dialog.values(), throttle=True)  # a preview every interval while it moves
         except Exception:
@@ -378,6 +436,8 @@ class FaceArrow:
         self._end()
 
     def remove(self):
+        if self.lit:
+            self._hint(False)
         self.finish()
         self._unwatch_zoom()
         self._remove_node()

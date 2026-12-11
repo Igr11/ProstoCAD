@@ -32,7 +32,7 @@ def test_2_opens_the_form():
     d = s().report_bug(exec_dialog=False)
     name, version = bugreport.product()
     assert d.windowTitle() == "Report a Bug"
-    assert "%s %s" % (name, version) in d.findChildren(type(d.message))[0].text()
+    assert any("%s %s" % (name, version) in w.text() for w in d.findChildren(type(d.message)))  # its heading
     assert d.send_button.text() == ("Send" if bugreport.key() else "Open on GitHub"), d.send_button.text()
     if os.environ.get("INNCAD_SHOT"):
         d.show()
