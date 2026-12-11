@@ -5,7 +5,7 @@ This build: VERSION
 Newest build first. The build name is the name of the zip file.
 
 
-0.18.14 (not released yet)
+0.18.14
 ----
 - Every window in the new style: Section View, New sketch on, the measure and Mass Properties panel, the dimension box, the Constraints list, Appearance, Make Assembly, Parameters, New, Save, Report a Bug and every question and message are drawn as the feature windows are: cards, plain words, hints grey, errors red, the buttons saying what they do. What they do is unchanged.
 - Section View: the offset is a size as in the feature windows (typed or a formula, its dot dragged, the wheel, Up and Down a millimetre) with the slider over the whole part; the tiny +/- arrows are gone. The three points picked for its plane turn green, and a second click on one lets it go.
