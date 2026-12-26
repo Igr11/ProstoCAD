@@ -163,43 +163,41 @@ def _signature(shape):
 
 
 class _Grown:
-    """The tool grown by the clearance for a cavity: only its piece near the base (the user's jar with a wide wrapped
-    label far from the lid could not be offset as a whole), and the offset kept while that piece stays the same — a
-    Part::Offset of the whole jar ran 8 s on every change to the jar, a label far below the lid included."""
+    """The tool grown by the clearance for a cavity: only what of it lies inside the base (incad.core.clearance_cut: a
+    part resting on the base cuts nothing), and kept while the tool's piece near the base and the base stay the same (a
+    Part::Offset of the user's whole jar ran 8 s on every change to the jar, a label far below the lid included).
+    A clearance that can't be made: the tool as it is, and why in Warning (the step's row is red with it)."""
 
     def __init__(self, obj):
         obj.Proxy = self
 
     def execute(self, obj):
         import Part
+        from incad.core import clearance_cut, log
         piece = _near_piece(obj.Tool, obj.Base)
-        if piece is None:
-            obj.Shape = Part.Shape()
+        base = obj.Base.Shape if obj.Base is not None else None
+        if piece is None or base is None or base.isNull():
+            self.piece_volume = 0.0
+            obj.Shape = Part.Shape() if piece is None else piece
             return
-        self.piece_volume = piece.Volume
-        key = (_signature(piece), round(obj.Value.Value, 7), obj.Join, bool(obj.Intersection))
+        key = (_signature(base), _signature(piece), round(obj.Value.Value, 7))
         cache = getattr(self, "_cache", None)
-        if cache is not None and cache[0] == key:
-            obj.Shape = cache[1]
-            return
-        self.offsets = getattr(self, "offsets", 0) + 1
-        grown = Part.Shape()
-        tries = [(2 if obj.Join == "Intersection" else 0, bool(obj.Intersection)), (0, True), (0, False)]
-        for join, inter in tries:  # on every recompute, not only in the dialog: a tool changed later came out
-            try:                   # empty and the Boolean failed ("Tool shape is null", the user's log)
-                grown = piece.makeOffsetShape(obj.Value.Value, 1e-6, inter=inter, self_inter=False, offsetMode=0,
-                                              join=join, fill=False)
-            except Exception:
-                grown = Part.Shape()
-            if _sound_growth(piece, grown, obj.Value.Value):
-                break
-        else:
-            from incad.core import log
-            log.report("warning", "%s: the tool couldn't be grown by the clearance now: cut without it"
-                       % obj.Label)
-            grown = piece.copy()  # the cavity exact rather than the part broken
-        self._cache = (key, grown)
-        obj.Shape = grown
+        if cache is None or cache[0] != key:
+            self.offsets = getattr(self, "offsets", 0) + 1
+            warning = ""
+            try:
+                grown, volume = clearance_cut.cutter(base, piece, obj.Value.Value)
+                if grown is None:  # nothing of the tool in the base: a cutter that touches nothing (an empty one
+                    bb = base.BoundBox  # fails the Boolean, the tool itself leaves its outline on the base)
+                    grown = Part.makeBox(1, 1, 1, App.Vector(bb.XMax + 10, bb.YMax + 10, bb.ZMax + 10))
+            except ValueError as e:
+                grown, volume = piece, piece.Volume  # the cavity exact rather than the part broken
+                warning = "Clearance %g mm not applied: %s; the cut is made with Clearance 0 mm" % (obj.Value.Value, e)
+                log.report("warning", "%s: %s" % (obj.Label, warning))
+            self._cache = cache = (key, grown, volume, warning)
+        self.piece_volume = cache[2]
+        _warn(obj, cache[3])
+        obj.Shape = cache[1]
 
     def dumps(self):
         return None
@@ -208,17 +206,26 @@ class _Grown:
         return None
 
 
-def _sound_growth(piece, grown, d):
-    """`grown` is `piece` grown by d: its volume about the piece's and its area times d (not its box: a round face's
-    box is loose). A sphere cut flat by the base's box came out a whole sphere when grown with sharp
-    corners (valid to the quick check, 301 714 mm3 for 194 100): the Cut on it gave "Null shape"."""
-    try:
-        if grown.isNull() or not grown.isValid() or grown.Volume <= piece.Volume:
-            return False
-        added = piece.Area * d
-        return abs(grown.Volume - piece.Volume - added) <= 0.5 * added + 1e-6
-    except Exception:
-        return False
+def _warn(obj, text):
+    if "Warning" not in obj.PropertiesList:
+        if not text:
+            return
+        obj.addProperty("App::PropertyString", "Warning", "InCad", "Why the clearance could not be made")
+    if obj.Warning != text:
+        obj.Warning = text
+
+
+def warning(f):
+    """Why this Boolean's clearance was left out (its row in the tree is red, these words its tooltip), else ''."""
+    data = _load(f)
+    if data.get("clearance_fallback"):
+        return data.get("clearance_note") or "Clearance not applied: the cut is made with Clearance 0 mm"
+    for helpers in data.get("helpers", {}).values():
+        obj = f.Document.getObject(helpers.get("grown", "")) if helpers.get("grown") else None
+        text = getattr(obj, "Warning", "")
+        if text:
+            return text
+    return ""
 
 
 def _is_grown(obj):
@@ -300,7 +307,8 @@ def _build(doc, f, base, values):
         return _build_with(doc, f, base, values)
     except _NoClearance as e:
         from incad.core import log
-        made = _build_with(doc, f, base, dict(values, clearance="0 mm"), fallback=True)
+        note = "Clearance %s not applied: %s; the cut is made with Clearance 0 mm" % (values.get("clearance"), e)
+        made = _build_with(doc, f, base, dict(values, clearance="0 mm"), fallback=note)
         log.report("warning", "%s: made with Clearance 0 mm — %s" % (f.Label, e))
         return made
 
@@ -310,7 +318,7 @@ def adjusted(doc, f):
     return {"clearance": "0 mm"} if _load(f).get("clearance_fallback") else {}
 
 
-def _build_with(doc, f, base, values, fallback=False):
+def _build_with(doc, f, base, values, fallback=""):
     from incad.core import model
     tools = _bodies(doc, values.get("tools"))
     if not tools:
@@ -384,7 +392,8 @@ def _build_with(doc, f, base, values, fallback=False):
     _store(f, {"base": base.Name, "tools": [t.Name for t in tools], "operation": op, "apply_to": apply_to,
                "clearance_param": name or data.get("clearance_param"),
                "clearance": values.get("clearance") or "0.2 mm", "helpers": helpers,
-               "keep_tool": bool(values.get("keep_tool")), "clearance_fallback": fallback})
+               "keep_tool": bool(values.get("keep_tool")), "clearance_fallback": bool(fallback),
+               "clearance_note": fallback})
     return f
 
 
@@ -442,10 +451,14 @@ def _check_helpers(doc, helpers, tools):
             obj = doc.getObject(mine[key]) if mine.get(key) else None
             if obj is None:
                 continue
-            if _is_grown(obj):  # compared with the piece it grew
-                volume = getattr(obj.Proxy, "piece_volume", 0.0)
-            else:
-                volume = tool.Shape.Volume if not tool.Shape.isNull() else 0.0
+            if _is_grown(obj):  # it looked at its own cut, and says so when the clearance could not be made
+                if getattr(obj, "Warning", "") or obj.Shape.isNull():
+                    raise ValueError("Couldn't grow %s by the clearance (threads and other complex shapes can't be "
+                                     "offset): use Clearance 0 mm, or put the clearance on the thread itself"
+                                     % tool.Label)
+                continue
+            volume = tool.Shape.Volume if not tool.Shape.isNull() else 0.0
+
             def good():
                 shape = obj.Shape
                 return not shape.isNull() and shape.isValid() and shape.Volume > 1e-6 and \

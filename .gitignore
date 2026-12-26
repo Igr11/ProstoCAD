@@ -9,3 +9,6 @@ docs/whats_new/out/
 
 # the bug-report key the dist scripts write into a build (never committed: GitHub revokes keys it finds)
 InCad/incad/_report_key.py
+
+# parts for tests that are not ours to publish
+tests/fixtures/private/

@@ -36,6 +36,11 @@ def _obj_node(obj, rolled_back):
     state = _state(obj, rolled_back)
     kind = "sketch" if obj.TypeId == "Sketcher::SketchObject" else "feature"
     node = Node(kind, obj.Label, obj.Name, state, _tooltip(obj, state))
+    if state == "" and obj.TypeId == "PartDesign::Boolean":
+        from incad.features import combine
+        said = combine.warning(obj)
+        if said:  # made, but not as asked: its clearance left out
+            node.state, node.tooltip = "warning", said
     if kind == "sketch" and state in ("", "rolled_back") and not obj.Visibility:
         node.state = "hidden"  # any hidden sketch dimmed, a feature's used one too (the user, 2026-12-02, as Next)
     if kind == "feature" and obj.TypeId in document.DATUM_TYPES and state in ("", "rolled_back") and not obj.Visibility:
@@ -157,7 +162,7 @@ def _work_in_progress_above_end(nodes, doc=None, rolled=None):
         above, below = [], []
         for n in nodes[marker + 1:]:
             if n.name in rolled or n.kind not in ("sketch", "feature"):
-                if n.name in rolled and n.state in ("", "hidden"):
+                if n.name in rolled and n.state in ("", "hidden", "warning"):
                     n.state = "rolled_back"
                 below.append(n)
             elif n.kind == "sketch" or (doc is not None and n.name and doc.getObject(n.name) is not None

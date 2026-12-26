@@ -228,7 +228,7 @@ class ModelBrowser(QtWidgets.QWidget):
             item.setIcon(0, themes.icon(icon, self._theme))
         p = themes.PALETTES[self._theme]
         color = None
-        if node.state == "error":
+        if node.state in ("error", "warning"):
             color = p["error"]
         elif node.state in ("rolled_back", "suppressed"):
             color = p["rolled_back"]
