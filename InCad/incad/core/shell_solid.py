@@ -6,6 +6,7 @@ turn and the first sound result is kept:
 1. ThickSolid, arc joins (what FreeCAD's Thickness does);
 2. ThickSolid, intersection joins;
 3. ThickSolid, intersection mode;
+(On a part with free-form faces these start together with the wall by cells, incad.core.shell_cells: see _together.)
 4. the wall as the part minus its offset copy (inside: the part less its inner offset; outside: the outer offset
    less the part), each removed face opened by the offset face a wall's thickness away pushed through the wall,
    and between two neighbouring openings the corner bar along their edge cut away too. With no face removed this
@@ -515,6 +516,11 @@ def make(base, faces, t, inside=True):
     if not faces and len(solid.Faces) > MANY_FACES:  # the closed hollow offsets the whole part: minutes on an STL's
         raise ValueError("Pick the faces to open (a closed hollow of a part with %d faces would take minutes)"
                          % len(solid.Faces))
+    made = {}  # what the tries started together made (a part with free-form faces)
+    if inside and faces and not faulty and len(solid.Faces) <= FEW_FACES and _hard(solid):
+        got, made = _together(solid, faces, t)
+        if got is not None:
+            return got
     if True:  # (with no face removed only the walls face by face: OCC's ThickSolid needs a face to remove)
         # sharp first: the walls face by face and OCC's intersection joins keep every corner as the part has it;
         # arc joins round corners the part never had (the user: "everything has to be sharp")
@@ -522,9 +528,11 @@ def make(base, faces, t, inside=True):
                                  (0, False, "arc joins"), (0, True, "intersection")):
             _stop()
             if join == "slabs":  # before OCC's intersection joins, which crashed on the user's air2
-                r = by_slabs(solid, faces, t, faulty) if inside else None
+                r = made["slabs"] if "slabs" in made else by_slabs(solid, faces, t, faulty) if inside else None
             elif not faces:
                 continue
+            elif join == 2 and "thick" in made:
+                r = made["thick"]
             else:
                 try:
                     r = _in_child(solid, "thick", -t if inside else t, inter, join, faces) if join == 2 or faulty \
@@ -545,6 +553,111 @@ def make(base, faces, t, inside=True):
                          "mouth). Open fewer faces, or make the wall thicker so it reaches the rest" % len(r.Solids))
     raise ValueError("couldn't hollow this shape with %g mm walls: try a thinner wall, open other faces, or make "
                      "the Shell earlier in the tree, before fillets and chamfers" % t)
+
+
+# ----- a part with free-form faces: its tries together, each in a process of its own -----
+PLAIN = ("Part::GeomPlane", "Part::GeomCylinder", "Part::GeomCone", "Part::GeomSphere", "Part::GeomToroid")
+FEW_FACES = 100  # a part with more: the tries one after another, without the wall by cells
+CELLS = "walls by cells"
+HARD_S = 180  # s: a process of a try ends itself after this, whoever started it
+
+_TRY_CHILD = r"""
+import os, signal, sys, time
+a = os.environ["INCAD_SHELL_TRY"].split("|")
+if hasattr(os, "fork"):  # (not on Windows: there the one that started it ends it)
+    signal.alarm(int(a[5]))
+    boss, me = int(a[6]), os.getpid()
+    if os.getppid() == boss and os.fork() == 0:  # a watcher: the try ends when the one that started it is gone
+        while os.getppid() == me:
+            try:
+                os.kill(boss, 0)
+            except OSError:
+                os.kill(me, signal.SIGKILL)
+            time.sleep(0.3)
+        os._exit(0)
+sys.path.insert(0, a[7])
+import Part
+from incad.core import full_check, shell_cells, shell_solid as ss
+full_check._start = lambda: None  # (checked here: this process may take its time)
+s = Part.read(a[0]).Solids[0]
+faces, t = [s.Faces[int(i)] for i in a[4].split(",")], float(a[3])
+if a[2] == "cells":
+    r, even = shell_cells.shell(s, faces, t), True  # (sound and even by its own checks)
+else:
+    r = ss.by_slabs(s, faces, t) if a[2] == "slabs" else s.makeThickness(faces, -t, ss.TOL, False, False, 0, 2)
+    try:
+        even = ss._sound(r, s, True) and shell_cells.uneven(r, s, faces, t) is None
+    except Exception:  # (could not be measured: looked at again by make())
+        even = False
+if r is not None:
+    r.exportBrep(a[1] + ".tmp")
+    os.rename(a[1] + ".tmp", a[1])
+    if even:
+        open(a[1] + ".ok", "w").close()
+os._exit(0)
+"""
+
+
+def _hard(solid):
+    """A face of a free shape (a spline that is not flat, an offset or swept surface): there the kernel's tries run long and
+    often give nothing."""
+    return any(f.Surface.TypeId not in PLAIN and f.findPlane() is None for f in solid.Faces)
+
+
+def _together(solid, faces, t):
+    """(shape, how) of the first even wall of three tries started at once, else None; and what they made, by name. One
+    after another they took minutes on a dome of five spline faces; the wall by cells is what makes it."""
+    import os
+    import shutil
+    import subprocess
+    import tempfile
+    import time
+    from incad import host
+    exe = host.freecadcmd(App.getHomePath())
+    idx = [next((k for k, g in enumerate(solid.Faces) if g.isSame(f)), None) for f in faces]
+    if exe is None or None in idx:
+        return None, {}
+    here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # (the folder of incad)
+    made, jobs = {}, {}
+    tmp = tempfile.mkdtemp(prefix="incad-shell-")
+    try:
+        src, script = os.path.join(tmp, "in.brep"), os.path.join(tmp, "try.py")
+        solid.exportBrep(src)
+        with open(script, "w") as fh:
+            fh.write(_TRY_CHILD)
+        for name in ("slabs", "thick", "cells"):
+            out = os.path.join(tmp, name + ".brep")
+            env = dict(os.environ, INCAD_SHELL_TRY="|".join([src, out, name, repr(float(t)), ",".join(map(str, idx)),
+                                                             str(HARD_S), str(os.getpid()), here]))
+            jobs[name] = (subprocess.Popen([exe, "-u", os.path.join(tmp, name + ".cfg"), script], env=env,
+                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                           creationflags=host.quiet_process_flags()), out)
+        hows = {"slabs": "walls face by face", "thick": "intersection joins", "cells": CELLS}
+        end = time.monotonic() + HARD_S
+        waiting = list(jobs)
+        while waiting and time.monotonic() < end:
+            _stop()
+            for name in list(waiting):
+                proc, out = jobs[name]
+                if proc.poll() is None:
+                    continue
+                waiting.remove(name)
+                try:
+                    made[name] = Part.read(out) if os.path.exists(out) else None
+                except Exception:
+                    made[name] = None
+                if made[name] is not None and os.path.exists(out + ".ok"):
+                    return (made[name], hows[name]), made
+            time.sleep(0.05)
+        return None, made
+    except OSError:
+        return None, made
+    finally:
+        for proc, _out in jobs.values():
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 ON = 1e-4  # mm: a point this near a face lies on it (a picked face's part on the built part)
