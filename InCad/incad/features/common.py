@@ -11,7 +11,8 @@ class Field:
     kind: str                # value_length | value_angle | choice | combo | bool | text | pick | picks
     choices: tuple = ()      # ((value, label), …) for choice
     default: object = None
-    show_if: tuple = None    # (other key, (values…) or a test of its value) or a tuple of those (all must hold)
+    show_if: tuple = None    # (other key, (values…) or a test of its value) or a tuple of those (all must hold); or a
+                             # test of all the values
     pick: str = ""           # pick fields: edge | face | feature | axis | plane | vertex | sketch | circular_edge
     listed: bool = False     # picks fields: show the picks as a numbered list (remove, reorder), e.g. Loft sections
     ordered: bool = True     # listed fields: ▲▼ reorder (Loft sections); False: ✕ per row and Clear (Fillet edges)
@@ -22,6 +23,7 @@ class Field:
     step: object = None      # value fields: callable(values) -> the arrows' step in mm (3D Line's At: the cube's step)
     toggle: tuple = ()       # value fields: (key, label) of an on/off button after the arrows (Fillet ▸ Full);
                              # while it is on the value is not used (greyed)
+    hint: str = ""           # pick fields: the words while nothing is picked, instead of the pick's own
 
 
 def fine_step(values):
@@ -35,6 +37,8 @@ def shown(field, values):
     cond = field.show_if
     if cond is None:
         return True
+    if callable(cond):
+        return bool(cond(values))
     conds = cond if isinstance(cond[0], tuple) else (cond,)
     return all(allowed(values.get(k)) if callable(allowed) else values.get(k) in allowed for k, allowed in conds)
 
@@ -423,6 +427,11 @@ def accepts(kind, obj, sub):
             return False
         u0, u1 = el.ParameterRange[:2]
         return u1 - u0 > 2 * 3.14159265 - 1e-6  # a full round face, not a fillet strip
+    if kind == "coil_start":  # where a Coil starts: a point, or the way of a straight edge or an axis
+        if not sub:
+            return tid in ("PartDesign::Point", "App::Point", "App::Line", "PartDesign::Line")
+        return el is not None and (sub.startswith("Vertex") or
+                                   sub.startswith("Edge") and revolve_solid.straight_line(el) is not None)
     if kind == "vertex":
         return sub.startswith("Vertex") and el is not None
     if kind == "axis":

@@ -43,20 +43,20 @@ def test_0_setup():
 
 
 def test_1_coil_from_a_selected_sketch():
-    sk = body().newObject("Sketcher::SketchObject", "Wire")
-    sk.AttachmentSupport = [([o for o in body().Origin.OriginFeatures if o.Role == "XZ_Plane"][0], "")]
+    sk = body().newObject("Sketcher::SketchObject", "Ring")  # the selected sketch's circle is the spring's diameter
+    sk.AttachmentSupport = [([o for o in body().Origin.OriginFeatures if o.Role == "XY_Plane"][0], "")]
     sk.MapMode = "FlatFace"
-    sk.addGeometry(Part.Circle(App.Vector(15, 0, 0), App.Vector(0, 0, 1), 1))
+    sk.addGeometry(Part.Circle(App.Vector(0, 0, 0), App.Vector(0, 0, 1), 15))
     doc().recompute()
     Gui.Selection.clearSelection()
     Gui.Selection.addSelection(doc().Name, sk.Name)
     commands.REGISTRY.run("feature.coil")
     harness.pump(1500)
-    assert dialog().values()["profile"] == sk.Name, dialog().values()
+    assert dialog().values()["circle"] == sk.Name, dialog().values()
     assert not dialog().error_text(), dialog().error_text()
     QTest.mouseClick(dialog().ok_button, QtCore.Qt.LeftButton)
     harness.pump(1200)
-    assert body().Tip.TypeId == "PartDesign::AdditiveHelix", body().Tip.TypeId
+    assert "InCadCoil" in body().Tip.PropertiesList, body().Tip.TypeId
 
 
 def test_2_material_and_mass():

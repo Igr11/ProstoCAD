@@ -3,7 +3,7 @@ Loaded on first use, so widget code can import incad.features.common without Fre
 
 
 def kinds():
-    from incad.features import (asm_combine, combine, constraints, dressup, emboss, extrude, full_round, gear, hole,
+    from incad.features import (asm_combine, coil, combine, constraints, dressup, emboss, extrude, full_round, gear, hole,
                                 line3d, picture_scale, plastic,
                                 move_face, patterns, revolve, shapes, sketch_patterns, sketch_text, solid_mirror, split,
                                 thread, work)
@@ -11,7 +11,7 @@ def kinds():
             patterns.MIRROR, solid_mirror, work.PLANE, work.AXIS, work.POINT, thread, combine, split, move_face, emboss,
             full_round, line3d, picture_scale] \
         + list(constraints.KINDS) \
-        + [asm_combine] + list(shapes.KINDS) + list(gear.KINDS) + list(sketch_patterns.KINDS) + [sketch_text.TEXT] + list(plastic.KINDS)
+        + [asm_combine, coil] + list(shapes.KINDS) + list(gear.KINDS) + list(sketch_patterns.KINDS) + [sketch_text.TEXT] + list(plastic.KINDS)
 
 
 def kind_for(feature):

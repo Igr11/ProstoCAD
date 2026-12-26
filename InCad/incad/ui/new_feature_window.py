@@ -164,7 +164,7 @@ def _new_field(fw, f, new):
         unit = new.unit if new is not None and new.kind == "value" else "mm"
     signed = bool(getattr(f, "signed", False)) or (new is not None and new.signed)
     blank = f.kind == "value_length" and isinstance(f.default, str) and not f.default.strip()
-    own = _own_step(f) if unit else None  # the old field's own step (Split's Gap and Emboss's Depth 0.05 mm, Fillet's
+    own = _own_step(f)  # the old field's own step (Split's Gap and Emboss's Depth 0.05 mm, Fillet's
     # 0.1 mm): the old window's arrows stepped by it, so does ↑↓ here (it fell back to 0.1 and 1)
     if new is None:
         step = own if own is not None else (0.1 if f.kind == "value_length" and unit and f.step is not None else 1.0)
@@ -180,7 +180,7 @@ def _new_field(fw, f, new):
             default = f.default if f.default is not None else ""
         return fw.F(f.key, f.label, kind, tuple(f.choices) if kind in ("choice", "combo", "toggles", "slider") else (),
                     default, test or (), unit, step, blank, signed, bool(f.same_row), bool(f.ordered),
-                    whole=not f.key.startswith("ratio"))
+                    whole=not f.key.startswith("ratio") and own is None, hint=getattr(f, "hint", ""))
     from dataclasses import replace
     out = replace(new, kind=kind if kind in ("list",) else new.kind, show_if=test or (), signed=signed,
                   ordered=bool(f.ordered))
@@ -501,6 +501,8 @@ def window_class():
 
         def _label_of(self, key, value):
             from incad.features.common import pick_label
+            if not (value or "").strip() and self._fields[key].hint:
+                return self._fields[key].hint
             return pick_label(self._fields[key].pick or "item", value or "")
 
         def _put_pick(self, key, text):

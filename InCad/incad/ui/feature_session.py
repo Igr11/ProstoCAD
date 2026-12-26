@@ -517,10 +517,11 @@ class FeatureSession(QtCore.QObject):
 
     # ----- picking from the 3D view -----
     _GEOMETRY = ("edge", "edge_axis", "face", "vertex", "axis", "rot_axis", "plane", "circular_edge", "round", "hole_face", "limit",
-                 "to_face", "direction", "emboss_face")
+                 "to_face", "direction", "emboss_face", "coil_start")
     _PICK_WORDS = {"direction": "a flat face or a straight edge",  # 'Select … for First'; else the pick's own name
                    "edge_axis": "an edge or an axis",
                    "to_face": "a face, a plane or a point",
+                   "coil_start": "a point, a straight edge or an axis",
                    "rot_axis": "an axis, a straight or circular edge, or a round face",
                    "emboss_face": "a round (cylinder, cone or sphere) or a flat face",
                    "move_to": "a face, plane, edge or point",
@@ -533,8 +534,8 @@ class FeatureSession(QtCore.QObject):
     _ON_BASE = _GEOMETRY + ("two_points", "three_points", "axis_points", "marked_point", "move_to")
     # clicks on the part's markers, not the selection (a work plane's and a work axis's points: every shown Solid's)
     _MARKER_PICKS = {"two_points": 2, "three_points": 3, "axis_points": 2, "marked_point": 1}
-    _CORNER_PICKS = ("move_to", "vertex")  # picks that take a point: a click near a corner picks the corner
-    _ANYWHERE = ("to_face",)  # Extrude To: a face or point of any Solid, not only the one being built on
+    _CORNER_PICKS = ("move_to", "vertex", "coil_start")  # picks that take a point: a click near a corner picks the corner
+    _ANYWHERE = ("to_face", "coil_start")  # Extrude To: a face or point of any Solid, not only the one being built on
 
     def _observe(self, on):
         try:
@@ -936,6 +937,8 @@ class FeatureSession(QtCore.QObject):
         pairs = []
         keys = {}
         for f in self.kind.FIELDS:
+            if f.key in getattr(self.kind, "PICKS_ELSEWHERE", ()):
+                continue
             if f.kind in ("pick", "picks") and values.get(f.key):
                 parsed = common.parse_picks(self.doc, values.get(f.key))
                 keys[f.key] = parsed
@@ -1026,7 +1029,8 @@ class FeatureSession(QtCore.QObject):
             taken = {o.Name for g in self.kind.FIELDS if g.pick == "body" and g.key != key
                      for o, _ in common.parse_picks(self.doc, self.dialog.values().get(g.key))}
             pairs = [(o, el) for o, el in pairs if o.Name not in taken]
-        pairs = self._retarget_body(pairs)
+        if key not in getattr(self.kind, "PICKS_ELSEWHERE", ()):
+            pairs = self._retarget_body(pairs)
         if f.pick in self._GEOMETRY and f.pick not in self._ANYWHERE and self._off_base(pairs):
             self.dialog.set_error("Pick on the current shape (%s)" % self._pick_base().Label, waiting=True)
             return
@@ -1087,7 +1091,7 @@ class FeatureSession(QtCore.QObject):
         # the result drawn over the part as outlines whenever the part is shown for a pick (Fillet / Chamfer's
         # preview, and Move Face, Draft… whose result was not on screen at all while faces were picked)
         self._sync_ghost(bool(key) and (self._previewing_picks(key) or self._base_shown is not None))
-        self._peek_axes(bool(key) and self.dialog.field_def(key).pick in ("axis", "rot_axis", "edge_axis"))
+        self._peek_axes(bool(key) and self.dialog.field_def(key).pick in ("axis", "rot_axis", "edge_axis", "coil_start"))
         if seed and key:
             self._seed_selection(key)
         self._sync_point_pick(key)
@@ -1474,8 +1478,23 @@ class FeatureSession(QtCore.QObject):
                     target = self.kind._pad_of(self.feature) if hasattr(self.kind, "_pad_of") else self.feature
                     self.dialog.set_param_name(f.key, model.bound_parameter(target, prop) if target else None)
 
+    def _sync_computed(self):
+        """The values the kind works out from the others are greyed (kind.computed: Coil's turns, pitch or height)."""
+        hook = getattr(self.kind, "computed", None)
+        if hook is None or self.dialog is None:
+            return
+        grey = hook(self.dialog.values())
+        for f in self.kind.FIELDS:
+            if f.kind.startswith("value"):
+                self.dialog.field(f.key).setEnabled(f.key not in grey)
+
     def _sync_choices(self, values):
-        """Choices the kind says are not available with these values are greyed out (kind.unavailable)."""
+        """Choices the kind says are not available with these values are greyed out (kind.unavailable), and the values
+        it works out itself."""
+        self._sync_unavailable(values)
+        self._sync_computed()
+
+    def _sync_unavailable(self, values):
         fn = getattr(self.kind, "unavailable", None)
         if fn is None or self.dialog is None:
             return
@@ -1993,6 +2012,9 @@ class FeatureSession(QtCore.QObject):
         with buttons under them (Spur Gears: the pair at a standard module for a wanted centre distance, Use and Smaller
         module; the user, 2026-11-27)."""
         hook = getattr(self.kind, "info", None)
+        made = getattr(self.kind, "made_info", None)  # said by what was made, not by the values typed (Coil's diameters)
+        if made is not None and self.dialog is not None:
+            self.dialog.set_info(made(self.feature) if self.feature is not None and _feature_alive(self.feature) else "")
         if hook is None or self.dialog is None:
             return
         try:

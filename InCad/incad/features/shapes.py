@@ -477,7 +477,7 @@ LOFT = SimpleNamespace(
     update=lambda doc, f, values: (_loft_apply(doc, f, values), f)[1], _pad_of=lambda f: f)
 
 
-# ----- Coil -----
+# ----- Coil on FreeCAD's Helix, of files made before incad.features.coil: it opens and edits as it did -----
 def _axis_link(doc, body, text):
     picks = parse_picks(doc, text)
     if picks:
@@ -550,7 +550,7 @@ def _coil_read(doc, f):
 
 
 COIL = SimpleNamespace(
-    __name__="incad.features.coil", TITLE="Coil", ICON="coil", TYPES=_TYPES["coil"], NEEDS_PROFILE=False,
+    __name__="incad.features.coil_before", OLD=True, TITLE="Coil", ICON="coil", TYPES=_TYPES["coil"], NEEDS_PROFILE=False,
     PROPS={"pitch": "Pitch", "height": "Height"}, STRUCTURAL=("join", "cut"),
     preselect=_sketch_preselect(["profile"]), claims=lambda f: not hasattr(f, "InCadThread"),
     FIELDS=(Field("profile", "Profile", "pick", pick="sketch"), Field("axis", "Axis", "pick", pick="axis"),
