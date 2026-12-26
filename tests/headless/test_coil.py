@@ -186,6 +186,80 @@ class CoilTest(unittest.TestCase):
         self.sound(f)
         self.assertIsNot(f.getParentGeoFeatureGroup(), self.body)
         self.assertEqual(len(self.body.Shape.Solids), 1)
+        self.assertEqual(coil.read(self.doc, f)["operation"], "new_solid")
+
+    def test_new_solid_touching_the_block(self):
+        """New Solid: through the block, on it, its sketch on the block's face, by the circle and by the section."""
+        pad = self.block()
+        whole = pad.Shape.Volume
+        top = next(i for i, x in enumerate(pad.Shape.Faces, 1) if abs(x.CenterOfMass.z - 30) < 1e-6)
+        sk = self.sketch(ring(9))
+        sk.AttachmentOffset = App.Placement()
+        sk.AttachmentSupport = [(pad, "Face%d" % top)]
+        self.doc.recompute()
+        bottom = "%s:Face%d" % (pad.Name, next(i for i, x in enumerate(pad.Shape.Faces, 1)
+                                               if x.CenterOfMass.z < 1e-6))
+        corner = "%s:Vertex%d" % (pad.Name, next(i for i, x in enumerate(pad.Shape.Vertexes, 1)
+                                                 if x.X > 0 and x.Y > 0 and x.Z > 29))
+        f = self.make(circle=sk.Name, wire="3 mm", pitch="8 mm", height="16 mm", operation="new_solid", start=corner)
+        self.sound(f)
+        own = f.getParentGeoFeatureGroup()
+        self.assertIsNot(own, self.body)
+        self.assertIs(sk.getParentGeoFeatureGroup(), own)
+        self.assertIs(self.body.Tip, pad)
+        self.assertAlmostEqual(self.body.Shape.Volume, whole, places=6)
+        turn = math.pi * 2.25 * math.hypot(2 * math.pi * 7.5, 8)
+        self.assertAlmostEqual(f.Shape.Volume / (2 * turn), 1, places=3)
+        self.assertEqual(self.first(f), (.7071, .7071, 0))
+        got = coil.read(self.doc, f)
+        self.assertEqual((got["operation"], got["start"]), ("new_solid", corner))
+        f = self.edit(f, extent="to", to_face=bottom)  # through the block to its far side
+        self.assertAlmostEqual(self.box(f).ZMin, 0, delta=1.6)
+        self.assertEqual(coil.read(self.doc, f)["to_face"], bottom)
+        self.assertAlmostEqual(self.body.Shape.Volume, whole, places=6)
+        for operation, word in (("join", "Boolean"), ("cut", "Boolean")):
+            v = dict(coil.read(self.doc, f), operation=operation)
+            r = safe.run_safely("Coil", lambda: coil.update(self.doc, f, v), self.doc)
+            self.assertIn(word, r.error)
+        pad.Length = 40  # the part changes: the sketch of a New Solid stays where it is (as Extrude's), the picks hold
+        self.doc.recompute()
+        self.sound(f)
+        self.assertAlmostEqual(self.box(f).ZMax, 30, delta=1.6)
+        side = self.sketch(ring(1, 28), role="XZ_Plane", z=20)  # round an edge of the block, 8 mm off it
+        edge = "%s:Edge%d" % (pad.Name, next(i for i, x in enumerate(pad.Shape.Edges, 1) if all(
+            abs(v.X - 20) + abs(v.Y + 20) < 1e-6 for v in x.Vertexes)))
+        g = self.make(make="section", profile=side.Name, axis=edge, operation="new_solid")
+        self.assertIsNot(g.getParentGeoFeatureGroup(), self.body)
+        for length in (40, 50):
+            pad.Length = length
+            self.doc.recompute()
+            self.sound(g)
+            self.assertAlmostEqual(self.box(g).Center.x, 20, delta=0.5)
+            self.assertEqual(coil.read(self.doc, g)["axis"], edge)
+
+    def test_new_solid_undo_and_open(self):
+        self.block()
+        sk = self.sketch(ring(9), z=30)
+        self.doc.UndoMode = 1
+        f = self.make(circle=sk.Name, operation="new_solid")
+        name, own, volume = f.Name, f.getParentGeoFeatureGroup().Name, f.Shape.Volume
+        self.doc.undo()
+        self.assertIsNone(self.doc.getObject(name))
+        self.assertIsNone(self.doc.getObject(own))
+        self.assertIs(sk.getParentGeoFeatureGroup(), self.body)
+        self.doc.redo()
+        path = os.path.join(tempfile.mkdtemp(), "own.FCStd")
+        self.doc.saveCopy(path)
+        d = App.openDocument(path)
+        try:
+            g = d.getObject(name)
+            self.assertEqual(coil.read(d, g)["operation"], "new_solid")
+            g.touch()
+            d.recompute()
+            self.assertNotIn("Invalid", g.State)
+            self.assertAlmostEqual(g.Shape.Volume, volume, places=3)
+        finally:
+            App.closeDocument(d.Name)
 
     def test_to_a_point_and_a_face_of_another_solid(self):
         other = document.new_solid(self.doc)

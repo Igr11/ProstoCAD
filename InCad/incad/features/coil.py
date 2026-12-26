@@ -19,7 +19,9 @@ JOIN, CUT = "PartDesign::FeatureAdditivePython", "PartDesign::FeatureSubtractive
 TYPES = (JOIN, CUT)
 MARK = "InCadCoil"  # on it: the numbers its last result was made with, as JSON
 NEEDS_PROFILE = False
-STRUCTURAL = ()  # Join and Cut can be switched on edit
+STRUCTURAL = ("new_solid",)  # Join and Cut can be switched on edit; a Solid of its own cannot, as Extrude's
+RECREATE_ON = ("circle", "profile")  # while creating: another sketch goes to the new Solid, the one before goes back
+LOCKED_WHEN_EDITING = ()
 PICKS_ELSEWHERE = ("start", "axis", "to_face")  # these never decide which Solid the Coil goes to: its sketch does
 PROPS = {"wire": "WireDiameter", "angle": "Angle", "height": "Height", "pitch": "Pitch", "turns": "Turns",
          "end_d": "EndDiameter", "end_turns": "ClosedTurns"}
@@ -100,7 +102,7 @@ FIELDS = (
     Field("ends", "Ends", "choice", (("open", "Open"), ("closed", "Closed"), ("ground", "Closed and ground")), "open",
           show_if=_section),
     Field("end_turns", "Closed turns", "value_length", default="1", show_if=_closed, step=lambda values: 0.25),
-    Field("operation", "Operation", "choice", (("join", "Join"), ("cut", "Cut")), "join"),
+    Field("operation", "Operation", "choice", (("join", "Join"), ("cut", "Cut"), ("new_solid", "New Solid")), "join"),
 )
 
 
@@ -166,6 +168,7 @@ class CoilFeature:
                                 ("FlatEnds", "App::PropertyEnumeration", "The spring's ends"),
                                 ("SectionEnds", "App::PropertyEnumeration", "The ends of a coil made from a section"),
                                 ("ClosedTurns", "App::PropertyFloat", "Turns lying on the next at each end"),
+                                ("OwnSolid", "App::PropertyBool", "Made as a Solid of its own"),
                                 (MARK, "App::PropertyString", "The numbers it was made with")):
             if name not in obj.PropertiesList:
                 obj.addProperty(kind, name, "Coil", doc)
@@ -175,6 +178,7 @@ class CoilFeature:
         obj.WireDiameter, obj.Height, obj.Pitch, obj.Turns = 2.0, 20.0, 5.0, 5.0
         obj.EndDiameter, obj.ClosedTurns = 30.0, 1.0
         obj.setPropertyStatus(MARK, "Hidden")
+        obj.setPropertyStatus("OwnSolid", "Hidden")
         obj.Proxy = self
 
     def execute(self, obj):
@@ -247,6 +251,12 @@ def circle_of(sk):
     return pl.multVec(c), r, None if on is None else pl.multVec(on) - pl.multVec(c)
 
 
+def _mine(obj, sub):
+    """The element's name; on a binder of our own, which holds that one element, without the "?" FreeCAD puts before
+    it when the Solid it comes from changes."""
+    return sub.lstrip("?") if hasattr(obj, HELPER) else sub
+
+
 def _start_way(f, c):
     """The way from the centre to the picked Start: to a point, or along a straight edge or an axis."""
     link = f.Start
@@ -259,7 +269,7 @@ def _start_way(f, c):
         from incad.core import revolve_solid
         return revolve_solid.axis_of_object(obj)[1]
     try:
-        el = obj.Shape.getElement(sub)
+        el = obj.Shape.getElement(_mine(obj, sub))
     except Exception:
         raise ValueError("The Start (%s of %s) is no longer there: pick it again" % (sub, obj.Label))
     if el.ShapeType == "Vertex":
@@ -458,13 +468,42 @@ def _new(body, operation):
     return f
 
 
+def _is_own(f):
+    return bool(getattr(f, "OwnSolid", False))
+
+
+def _bring(sk, target):
+    """The sketch into the Solid `target`, as Extrude's profile goes along into a New Solid."""
+    from incad.core import document
+    owner = sk.getParentGeoFeatureGroup()
+    if owner is target:
+        return
+    if owner is not None:
+        owner.removeObject(sk)
+    target.addObject(sk)
+    document.settle_support(sk, target)  # on a face of the part: not the whole part in the new Solid
+
+
+def _own_solid(doc, sk, values):
+    from incad.core import document
+    target = document.new_solid(doc)
+    _bring(sk, target)
+    f = _new(target, "join")
+    f.OwnSolid = True
+    _apply(doc, f, values)
+    return f
+
+
 def create(doc, body, profile, values):
     from incad.core import document, log
     sk = _sketch(doc, values)  # nothing is made without it
+    operation = values.get("operation")
+    if operation == "new_solid":
+        return _own_solid(doc, sk, values)
     before = _solids(body.Tip) if body.Tip is not None else 0
-    f = _new(body, values.get("operation"))
+    f = _new(body, operation)
     _apply(doc, f, values)
-    if values.get("operation") != "cut" and before:
+    if operation != "cut" and before:
         doc.recompute([f, body])
         if _solids(f) > before and not _touches(f):  # a piece of its own, not a second lump in the part's body
             _drop_helpers(doc, f)
@@ -472,16 +511,10 @@ def create(doc, body, profile, values):
                 _set_pick(doc, f, key, "")
             body.removeObject(f)
             doc.removeObject(f.Name)
-            target = document.new_solid(doc)
-            owner = sk.getParentGeoFeatureGroup()
-            if owner is not None:
-                owner.removeObject(sk)
-            target.addObject(sk)
-            document.settle_support(sk, target)
-            f = _new(target, "join")
-            _apply(doc, f, values)
+            f = _own_solid(doc, sk, values)
             document.show_result(body)
-            log.report("info", "%s does not touch the part: made as its own Solid (%s)" % (f.Label, target.Label))
+            log.report("info", "%s does not touch the part: made as its own Solid (%s)"
+                       % (f.Label, f.getParentGeoFeatureGroup().Label))
     return f
 
 
@@ -493,7 +526,7 @@ def read(doc, f):
     for prop, (key, keys, words) in _CHOICES.items():
         values[key] = keys[words.index(getattr(f, prop))]
     values.update(direction="flip" if f.Reversed else "default", hand="left" if f.LeftHanded else "right",
-                  cone=bool(f.Cone), operation="cut" if is_cut(f) else "join")
+                  cone=bool(f.Cone), operation="cut" if is_cut(f) else "new_solid" if _is_own(f) else "join")
     values["start"] = _picked(f, *PICKED["start"][::2])
     axis = _picked(f, *PICKED["axis"][::2]) if not circle else ""
     body = f.getParentGeoFeatureGroup()
@@ -529,8 +562,18 @@ def made_info(f):
 
 
 def update(doc, f, values):
-    _sketch(doc, values)  # before the old feature goes: a bad value stays non-fatal
-    want = CUT if values.get("operation") == "cut" else JOIN
+    sk = _sketch(doc, values)  # before the old feature goes: a bad value stays non-fatal
+    operation = values.get("operation") or "join"
+    if _is_own(f) != (operation == "new_solid"):
+        if _is_own(f):
+            raise ValueError("This coil is a Solid of its own: it can't turn into a %s of the part here. Join or cut "
+                             "it with Boolean, or delete it and make the Coil again"
+                             % ("Join" if operation == "join" else "Cut"))
+        raise ValueError("This coil belongs to the part: it can't turn into a Solid of its own. Delete it and make "
+                         "the Coil again with New Solid")
+    if _is_own(f):
+        _bring(sk, f.getParentGeoFeatureGroup())
+    want = CUT if operation == "cut" else JOIN
     if f.TypeId != want:
         f = _switched(doc, f, want)
     _apply(doc, f, values)
