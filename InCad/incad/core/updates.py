@@ -1,5 +1,5 @@
 """⚙ ▸ Check for Updates (the user: "an option that finds a newer build and downloads it from the site by itself").
-The newest release is asked from GitHub (ProstoCAD's downloads: Igr11/ProstoCAD-releases; the FreeCAD add-on's:
+The newest release with a file for this system is asked from GitHub (ProstoCAD's downloads: Igr11/ProstoCAD-releases; the FreeCAD add-on's:
 Igr11/ProstoCAD), compared with this build's version, and the file for this system is downloaded into Downloads.
 Installing stays the user's step (a running program can't replace itself): the Mac disk image is opened, the Windows
 or add-on ZIP shown in its folder. At start it looks once a day, quietly; nothing leaves the computer but the
@@ -14,6 +14,8 @@ from incad import host
 PLUS_REPO = "Igr11/ProstoCAD-releases"
 ADDON_REPO = "Igr11/ProstoCAD"
 TIMEOUT = 10  # seconds
+PER_PAGE = 30  # releases in one answer
+MAX_PAGES = 10
 
 
 def standalone():
@@ -57,14 +59,41 @@ def asset_for(assets, system=None, plus=None):
     return None
 
 
-def latest(timeout=TIMEOUT):
-    """{'version', 'page', 'asset': (name, url, size) or None, 'notes'} of the newest published release."""
-    req = urllib.request.Request("https://api.github.com/repos/%s/releases/latest" % repo(),
+def newest_for(releases, system=None, plus=None):
+    """The newest published release with a file for this system: (release, asset) or None. A release may be made for
+    one system only, so GitHub's "latest" is not asked: it can be the other system's."""
+    best = None
+    for rel in releases or ():
+        if rel.get("draft") or rel.get("prerelease"):
+            continue
+        asset = asset_for(rel.get("assets"), system, plus)
+        if asset and (best is None or newer(rel.get("tag_name"), best[0].get("tag_name"))):
+            best = rel, asset
+    return best
+
+
+def _releases(page, timeout):
+    req = urllib.request.Request("https://api.github.com/repos/%s/releases?per_page=%d&page=%d"
+                                 % (repo(), PER_PAGE, page),
                                  headers={"Accept": "application/vnd.github+json", "User-Agent": "ProstoCAD"})
     with urllib.request.urlopen(req, timeout=timeout, context=host.ssl_context()) as r:
-        data = json.loads(r.read().decode("utf-8"))
-    return {"version": (data.get("tag_name") or "").lstrip("v"), "page": data.get("html_url") or "",
-            "asset": asset_for(data.get("assets")), "notes": data.get("body") or ""}
+        return json.loads(r.read().decode("utf-8"))
+
+
+def latest(timeout=TIMEOUT):
+    """{'version', 'page', 'asset': (name, url, size) or None, 'notes'} of the newest published release for this
+    system; an empty version when no release has a file for it. The list comes newest first: further pages are asked
+    only while none is found."""
+    for page in range(1, MAX_PAGES + 1):
+        releases = _releases(page, timeout)
+        found = newest_for(releases)
+        if found:
+            rel, asset = found
+            return {"version": (rel.get("tag_name") or "").lstrip("v"), "page": rel.get("html_url") or "",
+                    "asset": asset, "notes": rel.get("body") or ""}
+        if len(releases) < PER_PAGE:
+            break
+    return {"version": "", "page": "", "asset": None, "notes": ""}
 
 
 def downloads_folder():
