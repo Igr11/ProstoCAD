@@ -29,7 +29,7 @@ FIELDS = (
     Field("to_face2", "To 2", "pick", show_if=(("direction", ("two_sides",)), ("extent2", ("to",))), pick="to_face"),
     Field("distance2", "Distance 2", "value_length", default="5 mm",
           show_if=(("direction", ("two_sides",)), ("extent2", ("distance",)))),
-    Field("taper", "Taper", "value_angle", default="0 °"),
+    Field("taper", "Taper", "value_angle", default="0 °", signed=True),  # below zero the outline narrows
 )
 _TYPE = {"distance": "Length", "to_next": "UpToFirst", "to": "UpToFace"}
 UP_TO = "InCadUpTo"  # on an Extrude whose To target needs a helper: what was picked ('Obj:Sub')
