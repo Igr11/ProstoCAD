@@ -1,6 +1,6 @@
 """Helpers shared by feature kinds."""
 from dataclasses import dataclass
-from incad.core import safe
+from incad.core import revolve_solid, safe
 
 
 
@@ -428,7 +428,7 @@ def accepts(kind, obj, sub):
     if kind == "axis":
         if not sub:
             return tid in ("App::Line", "PartDesign::Line")
-        return sub.startswith("Edge") and el is not None and safe.curve_type(el) == "Part::GeomLine"
+        return sub.startswith("Edge") and el is not None and revolve_solid.straight_line(el) is not None
     if kind == "emboss_face":  # Emboss: a round face to wrap onto, a sphere to project onto, or a flat one
         return sub.startswith("Face") and el is not None and el.Surface.TypeId in (
             "Part::GeomCylinder", "Part::GeomCone", "Part::GeomPlane", "Part::GeomSphere")
@@ -436,7 +436,8 @@ def accepts(kind, obj, sub):
         if not sub:
             return tid in ("App::Line", "PartDesign::Line")
         if sub.startswith("Edge"):
-            return el is not None and safe.curve_type(el) in ("Part::GeomLine", "Part::GeomCircle")
+            return el is not None and (safe.curve_type(el) == "Part::GeomCircle" or
+                                       revolve_solid.straight_line(el) is not None)
         return sub.startswith("Face") and el is not None and el.Surface.TypeId == "Part::GeomCylinder"
     if kind == "limit":  # where a spaced pattern starts or ends: a flat face, an edge, or a work plane
         if not sub:

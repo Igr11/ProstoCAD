@@ -26,14 +26,40 @@ def axis_of_line(start, end):
     return App.Vector(start), d
 
 
+def straight_line(edge):
+    """(point, unit direction) of the line a straight edge lies on, or None: a true line, or a free-form curve that
+    runs straight between its ends (a tapered Extrude's slanted edges, an imported part), from its start to its end."""
+    try:
+        curve = edge.Curve
+        kind = curve.TypeId
+    except Exception:  # "undefined curve type" (a thread's helix)
+        return None
+    if kind in ("Part::GeomLine", "Part::GeomLineSegment"):
+        d = App.Vector(curve.Direction)
+        d.normalize()
+        return App.Vector(curve.Location), d
+    if kind not in ("Part::GeomBSplineCurve", "Part::GeomBezierCurve"):
+        return None
+    u0, u1 = edge.ParameterRange
+    a, b = edge.valueAt(u0), edge.valueAt(u1)
+    d = b - a
+    long = d.Length
+    if long < LIN:
+        return None
+    d.normalize()
+    for k in range(1, 8):
+        r = edge.valueAt(u0 + (u1 - u0) * k / 8.0) - a
+        if (r - d * r.dot(d)).Length > 1e-7 * max(1.0, long):
+            return None
+    return App.Vector(a), d
+
+
 def axis_of_edge(edge):
     """(point, unit direction) of a straight edge, along its line as FreeCAD's Revolution takes it."""
-    curve = edge.Curve
-    if curve.TypeId not in ("Part::GeomLine", "Part::GeomLineSegment"):
+    line = straight_line(edge)
+    if line is None:
         raise ValueError("the axis must be straight: pick a line, an axis or a straight edge")
-    d = App.Vector(curve.Direction)
-    d.normalize()
-    return App.Vector(curve.Location), d
+    return line
 
 
 def axis_of_object(obj):

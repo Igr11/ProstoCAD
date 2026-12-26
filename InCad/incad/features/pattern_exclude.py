@@ -22,7 +22,11 @@ def _line_of(link):
         if hasattr(c, "Axis") and hasattr(c, "Center"):  # a circle: round its centre
             p, d = App.Vector(c.Center), App.Vector(c.Axis)
         else:
-            p, d = App.Vector(getattr(c, "Location", e.valueAt(e.FirstParameter))), App.Vector(c.Direction)
+            from incad.core.revolve_solid import straight_line
+            line = straight_line(e)
+            if line is None:
+                raise ValueError("Pick a straight edge: this one is curved")
+            p, d = line
     elif sub.startswith("Face"):
         s = obj.getSubObject(sub).Surface
         p, d = App.Vector(getattr(s, "Center", getattr(s, "Position", App.Vector()))), App.Vector(s.Axis)
