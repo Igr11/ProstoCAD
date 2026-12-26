@@ -150,11 +150,13 @@ class ChamferTest(unittest.TestCase):
 
 
 class FilletTest(unittest.TestCase):
-    def test_inventor_says_a_round_neighbour_cannot_follow(self):
+    def test_inventor_takes_the_fillet_along(self):
         fl = filleted()
-        with self.assertRaises(ValueError) as e:
-            mf.apply(fl, [top(fl)], 3, "inventor")
-        self.assertEqual(str(e.exception), mf.ROUND_MSG)
+        for d in (3, -3):
+            r = mf.apply(fl, [top(fl)], d, "inventor")
+            self.assertTrue(r.isValid(), d)
+            self.assertAlmostEqual(r.Volume, fl.Volume + 40 * 30 * d, 6)
+            self.assertEqual(len(r.Faces), len(fl.Faces), d)
 
     def test_together_and_step_work(self):
         fl = filleted()
@@ -302,13 +304,14 @@ class AllEdgesTest(unittest.TestCase):
             self.assertAlmostEqual(r.Volume - s.Volume, 936 * 2 - 62 * 4 + 4 * 8 / 3, 6, edges)
             self.assertAlmostEqual(top(r).Area, 32 * 22, 6, edges)
 
-    def test_inventor_says_round_on_filleted_corners(self):
+    def test_inventor_takes_filleted_corners_along(self):
         for edges in ("all", "top+vertical"):
             s = blended("fillet", edges)
             for d in (-1, 2):
-                with self.assertRaises(ValueError) as e:
-                    mf.apply(s, [top(s)], d, "inventor")
-                self.assertEqual(str(e.exception), mf.ROUND_MSG, (edges, d))
+                r = mf.apply(s, [top(s)], d, "inventor")
+                self.assertTrue(r.isValid(), (edges, d))
+                self.assertAlmostEqual(r.Volume, mf.apply(s, [top(s)], d, "together").Volume, 5, (edges, d))
+                self.assertAlmostEqual(top(r).Area, top(s).Area, 6, (edges, d))
 
     def test_step_pushes_the_top_only(self):
         for kind, edges in BLENDED:

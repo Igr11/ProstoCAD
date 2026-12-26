@@ -2,9 +2,10 @@
 added (d > 0) or cut (d < 0). Three ways for the neighbours (the faces sharing an edge with a moved face):
 - step: the slab is the face pushed straight (a slanted neighbour stays, a straight wall appears at its edge);
 - inventor: the slab's side walls lie on the neighbours (flat at any angle, or a cylinder along the move), so a chamfer
-  keeps its angle and grows / shrinks; a round neighbour across the move cannot follow yet;
+  keeps its angle and grows / shrinks; a fillet tangent to the face goes with it, kept as it is (incad.core.move_blends);
+  another round neighbour across the move cannot follow yet;
 - together: the face moves with its neighbours that are not along the move (chamfers, fillets) as one piece; the walls
-  around them must run along the move and grow.
+  around them run along the move and grow, or lean and go on along their slope.
 Faces are kept by geometry (signature / find), never by name. Pure Part code, headless."""
 import FreeCAD as App
 import Part
@@ -379,6 +380,28 @@ def apply(shape, faces, d, mode):
     if all(abs(x) < _TOL for x in ds):
         return shape
     n = check_faces(faces)
+    if mode == "step":
+        return _tried(shape, faces, ds, n, mode)
+    from incad.core import move_blends  # the fillets (Together: and chamfers) round the faces
+    if mode == "inventor" and any(move_blends.fillets(shape, f, n) for f in faces):
+        if all(move_blends.upright(shape, f, n) for f in faces):
+            return _tried(shape, faces, ds, n, "together")  # nothing leans: the face and its fillets go as one piece
+        try:
+            return move_blends.again(shape, faces, ds, n, mode)
+        except Exception:  # (never the straight push: it left the fillets hanging over the walls, or lost them)
+            raise ValueError(move_blends.NO_ROOM_MSG)
+    try:
+        return _tried(shape, faces, ds, n, mode)
+    except ValueError as e:
+        if mode != "together" or str(e) != WALLS_MSG or not all(move_blends.all_lean(shape, f, n) for f in faces):
+            raise
+        try:  # walls with draft: they go on along their slope, the blends stand on them as they were
+            return move_blends.again(shape, faces, ds, n, mode)
+        except Exception:
+            raise ValueError(move_blends.NO_ROOM_MSG)
+
+
+def _tried(shape, faces, ds, n, mode):
     try:
         return _moved(shape, faces, ds, n, mode)
     except Part.OCCError:  # a slab or a boolean OCC can't make: a refusal like the others, never a raw OCC error
