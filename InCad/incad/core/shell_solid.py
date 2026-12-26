@@ -186,7 +186,7 @@ def _same_face(face, solid):
     raise ValueError("a removed face was lost repairing the part's faulty shape: pick it again")
 
 
-def _slab(face, t, faulty=False):
+def _slab(face, t, faulty=False, base=None):
     """The wall under one face: a flat face pushed in by t, a round one offset by itself with the gap filled (on a
     faulty part in a process of its own)."""
     if face.Surface.TypeId == "Part::GeomPlane":
@@ -203,7 +203,7 @@ def _slab(face, t, faulty=False):
             except Exception:
                 pass
         return slab
-    ring = _round_slab(face, t)
+    ring = _round_slab(face, t) or _tube_slab(face, t, base)
     if ring is not None:
         return ring
     off = _in_child(face, "fill", -t, False, 0) if faulty else face.makeOffsetShape(-t, 1e-4, False, False, 0, 0, True)
@@ -310,6 +310,98 @@ def _round_slab(face, t):
     return Part.Face(wire).extrude(height)
 
 
+def _tube_slab(face, t, base):
+    """The wall under a whole round face cut by slanted planes (a hole running out through a top and a wall at an angle),
+    as the tube between its radius and its radius more / less the wall along its whole length: the part's common with it
+    trims it where the hole leaves the part. The slab offset from such a face came back from the Boolean with a crescent
+    0.67 mm above the part's top. None when the face is not such, or when the tube would run on into the part's material
+    past an edge of the face (a hole's slanted bottom): the offset slab then."""
+    import math
+    surf = face.Surface
+    if base is None or surf.TypeId != "Part::GeomCylinder":
+        return None
+    try:
+        u0, u1, v0, v1 = face.ParameterRange
+        if u1 - u0 < 2 * math.pi - 1e-6 or v1 - v0 < 1e-6:
+            return None
+        axis, r = App.Vector(surf.Axis).normalize(), surf.Radius
+        if (surf.value(u0, v1) - surf.value(u0, v0)).dot(axis) < 0:
+            axis = axis * -1
+        centre = surf.Center
+        start = centre + axis * (surf.value(u0, v0) - centre).dot(axis)
+
+        def radial(p):
+            w = p - centre
+            return (w - axis * w.dot(axis)).normalize()
+        um, vm = u0 + 0.37, 0.5 * (v0 + v1)
+        convex = face.normalAt(um, vm).dot(radial(surf.value(um, vm))) > 0
+        inner = r - t if convex else r + t
+        for e in face.Edges:
+            if e.Degenerated or e.Length < 1e-9:
+                continue
+            q = e.valueAt(0.5 * (e.FirstParameter + e.LastParameter))
+            u, v = surf.parameter(q)
+            on = [face.isPartOfDomain(u, v + s * 1e-3) for s in (1, -1)]
+            if on[0] == on[1]:
+                continue  # an edge along the axis (the seam), or a face on both sides of it
+            beyond = axis * ((-1 if on[0] else 1) * 2.0 * t)  # off the face, a little way on: the tube's side is cut by
+            # the part's plane further along than the face's edge is, at the angle the axis meets it
+            if base.isInside(q + beyond + radial(q) * ((-1.0 if convex else 1.0) * 0.5 * t), 1e-7, False):
+                return None  # the tube would run on into the material past this edge
+        height = axis * (v1 - v0)
+        outer = Part.Face(Part.Wire(Part.makeCircle(max(r, inner), start, axis)))
+        if min(r, inner) > 1e-9:
+            outer = outer.cut(Part.Face(Part.Wire(Part.makeCircle(min(r, inner), start, axis))))
+        slab = outer.extrude(height)
+        return slab if slab.isValid() and slab.Volume > 1e-9 else None
+    except Exception:
+        return None
+
+
+def _hollowed(base, keep, slabs, t):
+    """The wall as the part less its hollow, the hollow being the part with every slab cut off it: the slabs of a part cut
+    through by a slanted hole gave nothing (or a faulty wall) fused together, and cut off they do in a third of the time.
+    One by one, the round ones first, is the quickest on a small part; else all at once. None when that gives nothing or
+    when some of the wall is missing under a face that stays."""
+    def one_by_one():
+        left = base
+        for x in sorted(slabs, key=lambda x: all(f.Surface.TypeId == "Part::GeomPlane" for f in x.Faces)):
+            _stop()
+            left = left.cut(x)
+        return left
+    for way in ([one_by_one] if len(slabs) <= FEW_SLABS else []) + [lambda: base.cut(slabs)]:
+        try:
+            hollow = way()
+            _stop()
+            if not hollow.Solids or not hollow.isValid() or _wall_missing(hollow, keep, t):
+                continue
+            wall = base.cut(hollow)
+        except Exception as e:
+            if _stopped(e):
+                raise
+            continue
+        if wall.Solids and wall.isValid():
+            return wall
+    return None
+
+
+FEW_SLABS = 30
+_SPOTS = ((0.5, 0.5), (0.2, 0.8), (0.8, 0.2), (0.2, 0.2), (0.8, 0.8), (0.5, 0.2), (0.5, 0.8), (0.2, 0.5), (0.8, 0.5))
+
+
+def _wall_missing(hollow, keep, t):
+    """The hollow reaches nearer a face that stays than the wall: short lines set into the wall under every face, none of
+    them in the hollow (all asked in one Boolean: a point at a time took longer than the Shell)."""
+    lines = []
+    for f in keep:
+        u0, u1, v0, v1 = f.ParameterRange
+        spots = [(u0 + a * (u1 - u0), v0 + b * (v1 - v0)) for a, b in _SPOTS]
+        for u, v in [q for q in spots if f.isPartOfDomain(*q)][:3]:
+            p, n = f.valueAt(u, v), f.normalAt(u, v)
+            lines.append(Part.makeLine(p - n * (0.05 * t), p - n * (0.95 * t)))
+    return bool(lines) and Part.makeCompound(lines).common(hollow).Length > 1e-3 * t
+
+
 def by_slabs(base, faces, t, faulty=False):
     """The inside wall without offsetting the part as a whole: every face that stays is thickened inward on its own
     and the pieces, fused, are cut back to the part. OCC's offset of the whole part (ThickSolid, or its offset
@@ -321,17 +413,19 @@ def by_slabs(base, faces, t, faulty=False):
         for f in keep:
             if f.Area > 1e-9:
                 _stop()
-                slabs.append(_slab(f, t, faulty))
+                slabs.append(_slab(f, t, faulty, base))
         if not slabs or not all(x.isValid() for x in slabs):
             return None
         _stop()
         slabs += _corner_blocks(base, keep, t)
         _stop()
-        fused = slabs[0].multiFuse(slabs[1:])
-        _stop()
-        wall = base.common(fused)  # (the part first: the other way round gave nothing on the user's faulty air)
-        if not wall.Solids:
-            wall = fused.common(base)
+        wall = _hollowed(base, keep, slabs, t)
+        if wall is None:  # (the slabs fused first: the old way)
+            fused = slabs[0].multiFuse(slabs[1:])
+            _stop()
+            wall = base.common(fused)  # (the part first: the other way round gave nothing on the user's faulty air)
+            if not wall.Solids:
+                wall = fused.common(base)
         try:
             wall = wall.removeSplitter()
         except Exception:  # (on the user's faulty air: "Bnd_Box is void"; the Boolean's result is kept as it is)

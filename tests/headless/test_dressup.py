@@ -193,33 +193,48 @@ class ShellBeforeThreadTest(unittest.TestCase):
                   key=lambda i: tip.Shape.Faces[i].Area) + 1
         return {"faces": "%s:Face%d" % (tip.Name, top), "thickness": thickness, "direction": "inside"}
 
-    def test_the_real_part_rolls_back_when_the_thread_fails_on_the_hollowed_shaft(self):
-        """On this part the Shell before the thread computes, but the thread then cuts a 1.5 mm tube and the
-        kernel returns invalid solids: without the search the step rolls back and says which feature fails."""
+    def test_the_real_part_is_shelled_before_its_thread(self):
+        """A 1.5 mm wall used to end in invalid solids further down; made as the part less its hollow it goes through."""
+        from incad.core import document, safe
+        body = document.primary_body(self.doc)
+        whole = body.Tip.Shape.copy()
+        r = safe.run_safely("Shell", lambda: dressup.shell_before_thread(self.doc, body, self._values(body, "1.5 mm"),
+                                                                         search=False), self.doc)
+        self.assertTrue(r.ok, r.error)
+        made = body.Tip.Shape
+        self.assertTrue(made.isValid())
+        self.assertEqual(len(made.Solids), 1)
+        self.assertAlmostEqual(made.Volume, 2631.4, 0)
+        self.assertLess(made.cut(whole).Volume, 1e-3)
+        self.assertTrue(any(o.TypeId in dressup.SHELL.TYPES and dressup.SHELL.claims(o) for o in body.Group))
+
+    def test_the_real_part_rolls_back_when_a_step_fails_on_the_hollowed_part(self):
+        """With a 1 mm wall the Shell computes, but a step after it can't be made on it: without the search the step
+        rolls back and says which feature fails."""
         from incad.core import document, safe
         body = document.primary_body(self.doc)
         tip = body.Tip
         n0 = self.doc.UndoCount
-        r = safe.run_safely("Shell", lambda: dressup.shell_before_thread(self.doc, body, self._values(body, "1.5 mm"),
+        r = safe.run_safely("Shell", lambda: dressup.shell_before_thread(self.doc, body, self._values(body, "1 mm"),
                                                                          search=False), self.doc)
         self.assertFalse(r.ok)
-        self.assertIn("then fails on the hollowed part", r.error)  # (Thread, or the Revolve before it: the sharp wall)
+        self.assertIn("then fails on the hollowed part", r.error)  # (the Fillet)
         self.assertEqual(self.doc.UndoCount, n0, "rolled back: no step")
         self.assertFalse(any(o.TypeId in dressup.SHELL.TYPES and dressup.SHELL.claims(o) for o in body.Group))
         self.assertIs(body.Tip, tip)
         self.assertTrue(tip.Shape.isValid())
 
     def test_the_search_reports_that_no_wall_works_here(self):
-        """This part refuses every wall (the thread on the hollowed shaft): the search tries half and a quarter,
+        """This part refuses a wall of 1 mm and every thinner one: the search tries half and a quarter,
         then says so and rolls back."""
         from incad.core import document, safe
         body = document.primary_body(self.doc)
         tip = body.Tip
         n0 = self.doc.UndoCount
-        r = safe.run_safely("Shell", lambda: dressup.shell_before_thread(self.doc, body, self._values(body, "1.5 mm")),
+        r = safe.run_safely("Shell", lambda: dressup.shell_before_thread(self.doc, body, self._values(body, "1 mm")),
                             self.doc)
         self.assertFalse(r.ok)
-        self.assertIn("and so do walls of 0.75 mm and 0.375 mm", r.error)
+        self.assertIn("and so do walls of 0.5 mm and 0.25 mm", r.error)
         self.assertEqual(self.doc.UndoCount, n0)
         self.assertFalse(any(o.TypeId in dressup.SHELL.TYPES and dressup.SHELL.claims(o) for o in body.Group))
         self.assertIs(body.Tip, tip)

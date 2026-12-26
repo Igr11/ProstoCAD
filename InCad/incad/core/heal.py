@@ -83,6 +83,19 @@ def unwrapped(solid):
     return out
 
 
+def _tolerance_raised(solid):
+    """`solid` with its edges' tolerance 1e-6 when that alone makes it pass the full check (an arc 1.02e-7 off its face
+    at a tolerance of 1e-7 read as faulty, and every offset of the part then ran in a process of its own); else None."""
+    try:
+        copy = solid.copy()
+        copy.limitTolerance(1e-6, 0, Part.Edge)  # (at least: a larger one stays)
+        if copy.isValid() and faulty(copy) is False and abs(copy.Volume - solid.Volume) <= 1e-6 * abs(solid.Volume):
+            return copy
+    except Exception:
+        pass
+    return None
+
+
 def healed(solid):
     """`solid` made sound (see the module), or `solid` itself."""
     return checked(solid)[0]
@@ -102,6 +115,9 @@ def checked(solid):
         del _slow[:-12]
     if not bad:
         return solid, False
+    tight = _tolerance_raised(solid)
+    if tight is not None:
+        return tight, False
     try:
         faces = [_face(f) for f in solid.Faces if f.Area > 1e-6]
         sewn = Part.Compound(faces)
