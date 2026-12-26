@@ -112,6 +112,11 @@ class FreeFormTest(unittest.TestCase):
         self.assertFalse(shell_solid._hard(box.makeFillet(2, box.Edges)))
         self.assertTrue(shell_solid._hard(wavy()))
 
+    def test_a_thread_starts_no_tries(self):
+        self.assertTrue(shell_solid._helix(Part.makeHelix(1, 1, 5).Edges[0]))
+        self.assertFalse(shell_solid._helix(Part.makeCircle(5).Edges[0]))
+        self.assertFalse(any(shell_solid._helix(e) for e in wavy().Edges))
+
     def test_a_wall_too_thin_somewhere_is_uneven(self):
         box = Part.makeBox(20, 20, 20)
         opened = [lowest(box)]

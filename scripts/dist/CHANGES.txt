@@ -5,6 +5,15 @@ This build: VERSION
 Newest build first. The build name is the name of the zip file.
 
 
+Unreleased
+----
+- Shell makes the wall of parts it refused before: a dome or a loft of free-form faces standing on a block, a wavy or an oval outline with a thin wall. Such a part is tried in three ways at once, each in a process of its own, and the first even wall is taken; Esc stops them all.
+- Shell of a plate-like part cut through by a slanted hole: the wall is right under the hole and is made faster. A hair's gap on the edges of an imported file no longer makes the part a faulty one.
+- Move Face on slanted walls (a tapered Extrude): with Smart and Together the fillets and chamfers round the face move along with it, inward and outward, and keep their radius.
+- Boolean, Cut with a clearance: the clearance is made only where the tool really enters the base; a face the tool merely lies on is no longer eaten into. Where the tool can't be grown whole, it is grown piece by piece. If that fails too, the cut is made with no clearance and the Boolean's row in the tree is red, with the reason.
+- Extrude: Taper can go below zero in the window, typed, with the arrows or by its dot.
+- Revolve, Move Face and Pattern take a straight edge that a file or a tapered Extrude describes as a curve (a slanted edge was refused as an axis).
+
 0.18.14
 ----
 - Every window in the new style: Section View, New sketch on, the measure and Mass Properties panel, the dimension box, the Constraints list, Appearance, Make Assembly, Parameters, New, Save, Report a Bug and every question and message are drawn as the feature windows are: cards, plain words, hints grey, errors red, the buttons saying what they do. What they do is unchanged.

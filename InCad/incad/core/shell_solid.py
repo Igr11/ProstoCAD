@@ -598,10 +598,29 @@ os._exit(0)
 """
 
 
+def _helix(edge):
+    """The edge winds about an axis and climbs along it, half a turn at least (a thread's edge)."""
+    import numpy as np
+    a, b = edge.FirstParameter, edge.LastParameter
+    try:
+        ws = [a + (b - a) * k / 8.0 for k in range(9)]
+        ts = np.array([tuple(edge.tangentAt(w)) for w in ws])
+        ns = np.array([tuple(edge.normalAt(w)) for w in ws])
+    except Exception:  # (a straight line has no normal)
+        return False
+    if (ns @ ns[0]).min() > -0.9:
+        return False
+    axis = np.linalg.svd(ns)[2][2]  # (a helix: its normals all square to the axis, its climb the same all along)
+    climb = ts @ axis
+    return bool(np.abs(ns @ axis).max() < 1e-2 and np.ptp(climb) < 1e-2 and 5e-3 < abs(climb.mean()) < 0.7)
+
+
 def _hard(solid):
     """A face of a free shape (a spline that is not flat, an offset or swept surface): there the kernel's tries run long and
-    often give nothing."""
-    return any(f.Surface.TypeId not in PLAIN and f.findPlane() is None for f in solid.Faces)
+    often give nothing. Not a part with a modeled thread: the wall by cells ran 3 minutes on one and gave nothing, where the
+    refusal with its advice (the Shell before the thread) comes in seconds."""
+    free = [f for f in solid.Faces if f.Surface.TypeId not in PLAIN and f.findPlane() is None]
+    return bool(free) and not any(_helix(e) for f in free for e in f.Edges if not e.Degenerated)
 
 
 def _together(solid, faces, t):
