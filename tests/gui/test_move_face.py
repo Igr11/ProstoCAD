@@ -221,7 +221,7 @@ def test_2_drag_the_arrow_changes_the_distance_and_shows_it():
     fs.on_previewed = lambda: (previews.__setitem__(0, previews[0] + 1), shown_before())
     try:
         press(head)
-        move_by(0, -40, steps=12, ms=90)  # a steady drag over about a second
+        move_by(0, -80, steps=12, ms=90)  # a steady drag over about a second, through several whole mm (the arrow's step)
         during = previews[0]
         harness.pump(300)
     finally:
