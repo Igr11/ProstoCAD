@@ -1106,4 +1106,5 @@ def _set_namespace(kind, title, fields, info):
 SPUR_GEARS = _set_namespace("gear", "Spur Gears", PAIR_FIELDS, _pair_info)
 SPUR_GEARS.suggestion = _pair_suggestion
 WORM_GEAR = _set_namespace("worm", "Worm Gear", WORMSET_FIELDS, _wormset_info)
+WORM_GEAR.SLOW = True  # seconds each time: its window says Building… first
 KINDS = [SPUR_GEARS, WORM_GEAR]

@@ -54,12 +54,12 @@ def unused(doc):
     return [r[1] for r in rows(doc) if r[0] != "dimension" and not r[4]]
 
 
-def delete_unused(doc):
+def delete_unused(doc, keep=()):
     """Remove every unused parameter; one freed by another's removal ('B = A*2', B unused, then A) goes too.
-    Returns the names removed. Call inside safe.run_safely (one undo step)."""
+    keep: names an open sketch uses. Returns the names removed. Call inside safe.run_safely (one undo step)."""
     removed = []
     while True:
-        names = [n for n in unused(doc) if n not in removed]
+        names = [n for n in unused(doc) if n not in removed and n not in keep]
         if not names:
             return removed
         for name in names:

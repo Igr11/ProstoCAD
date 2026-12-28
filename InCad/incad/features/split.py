@@ -8,6 +8,7 @@ Gap (a model parameter, 0.05 mm steps; the user: a gap between the pieces, from 
 loses its material within its share of the gap from the cut lines — Both: half from every piece; This Solid: all of
 it from this Solid's piece; New Solids: all of it from the other pieces."""
 import json
+import re
 
 import FreeCAD as App
 
@@ -171,7 +172,7 @@ class SplitPieceFeature:
     """A piece of a Split (Keep all) that is not the Split's own: the base of a Solid of its own. Follows the Split
     (its sketch, the part before it): the piece nearest its point."""
     def __init__(self, obj):
-        for prop, kind in (("Source", "App::PropertyLink"), ("Point", "App::PropertyVector")):
+        for prop, kind in (("Source", "App::PropertyLinkGlobal"), ("Point", "App::PropertyVector")):
             if prop not in obj.PropertiesList:
                 obj.addProperty(kind, prop, "Split", "")
         if _PIECE not in obj.PropertiesList:
@@ -334,11 +335,25 @@ def _new_piece_body(doc, f, point):
     piece.Visibility = False
     body = document.new_solid(doc)
     owner = f.getParentGeoFeatureGroup()
+    _name_piece(doc, body, owner)
     if owner is not None:
         body.Placement = owner.Placement  # the piece is in the Split's body frame
     body.BaseFeature = piece
     piece.Visibility = False  # again: setting a Body's base can show it, and it would draw beside the Solid
     return body
+
+
+def _name_piece(doc, body, owner):
+    """A piece is named after the Solid it was cut from: Plate gives Plate 2, Plate 3. A Solid still called Solid1 has
+    no name of its own: the next SolidN, as New Solid."""
+    if owner is None or re.fullmatch(r"Solid\d+", owner.Label):
+        return
+    stem = re.sub(r" \d+$", "", owner.Label)
+    taken = {o.Label for o in doc.Objects}
+    n = 2
+    while "%s %d" % (stem, n) in taken:
+        n += 1
+    body.Label = "%s %d" % (stem, n)
 
 
 def _sync_pieces(doc, f):

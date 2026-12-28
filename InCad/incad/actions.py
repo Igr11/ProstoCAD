@@ -10,7 +10,8 @@ STD_COMMANDS = {
     "view.style_shaded": "Std_DrawStyle", "view.style_wireframe": "Std_DrawStyle",
     "view.look_at": "Std_AlignToSelection", "view.zoom_selection": "Std_ViewFitSelection",
 }
-STD_INDEX = {"view.style_shaded": 0, "view.style_wireframe": 2}  # Std_DrawStyle items: 0 As is (each Solid its own: Hide Edges), 2 Wireframe
+STD_INDEX = {"view.style_shaded": 0, "view.style_wireframe": 0}
+# Std_DrawStyle items: 0 As is (each Solid its own: Hide Edges); Wireframe is ours (wire_view)
 SKETCHER = {  # InCad id: (label, icon, FreeCAD Sketcher command, shortcut)
     "sketch.line": ("Line", "line", "Sketcher_CreatePolyline", "L"),  # polyline: chains, arcs with M
     "sketch.circle": ("Circle", "circle", "Sketcher_CreateCircle", "C"),
@@ -692,7 +693,8 @@ def make_assembly():
         Gui.ActiveDocument = gdoc  # the hidden copies took the active document while they were open
     if not was_modified:
         gdoc.Modified = False  # writing the copies (saveCopy) marks the part changed; it is not
-    App.openDocument(path)
+    from incad.ui import shell
+    shell.fit_new_view(App.openDocument(path))
     return path
 
 

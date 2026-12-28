@@ -397,10 +397,13 @@ class _Orbit(QtCore.QObject):
 
 from incad.sketch_next.menu import RING_TOOLS, Menu  # noqa: E402
 from incad.sketch_next.windows import Windows  # noqa: E402
+from incad.sketch_next.params import Params  # noqa: E402
 from incad.sketch_next.project import Project  # noqa: E402
 
 
-class Session(Windows, Menu, Project):
+class Session(Windows, Menu, Project, Params):
+    free = None  # how many ways the drawing can still move; None: nothing drawn
+
     def __init__(self, sk, on_change=None, fresh=False):
         import FreeCADGui as Gui
         from incad.qt import viewport_of
@@ -520,8 +523,10 @@ class Session(Windows, Menu, Project):
         except Exception:
             return
         lay.dim_follow_reference()
-        lay.free_count()
+        self.free = lay.free_count()
         lay.update()
+        if _CURRENT is self:
+            self._tell_shell()
         try:
             self._auto_check()
         except Exception:

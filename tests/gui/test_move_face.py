@@ -13,7 +13,7 @@ import FreeCAD as App  # noqa: E402
 import FreeCADGui as Gui  # noqa: E402
 from pivy import coin  # noqa: E402,F401
 from PySide6.QtTest import QTest  # noqa: E402
-from incad.qt import QtCore, QtGui, QtWidgets  # noqa: E402
+from incad.qt import QtCore, QtGui, QtWidgets, viewport_of  # noqa: E402
 from incad.core import commands, document, prefs  # noqa: E402
 from incad.ui import dof_handles, shell  # noqa: E402
 from incad.ui.nav import to_coin  # noqa: E402
@@ -50,7 +50,7 @@ def view():
 
 
 def viewport():
-    return view().graphicsView().viewport()
+    return viewport_of(view())
 
 
 def screen_of(point):
@@ -143,9 +143,8 @@ def lit_cursor():
 
 
 def set_distance(text):
-    w = dialog().field("distance")
-    w.setText(text)
-    w.editingFinished.emit()
+    import new_window  # 0.18: the new feature window, typed as a person types it
+    new_window.type_value(dialog(), "distance", text)
 
 
 def arrow_head_screen():
@@ -397,7 +396,7 @@ def test_7_other_views_go_to_the_dof_gizmo():
     assert arrow is not None and s().navigator.handle_hook is arrow
     other = App.newDocument("MoveFaceOther")
     harness.pump(800)
-    vp2 = Gui.getDocument(other.Name).ActiveView.graphicsView().viewport()
+    vp2 = viewport_of(Gui.getDocument(other.Name).ActiveView)
     real, log_ = s().dof_handles, HandlesLog()
     s().dof_handles = log_
     try:

@@ -97,7 +97,7 @@ class AssemblyDrag:
             self._held = [c.Name for c in assembly.components(doc) if c is not link
                           and not assembly.is_grounded(c) and not assembly.is_suppressed(c)]
             for name in self._held:
-                assembly.ground(doc.getObject(name))
+                assembly.hold(doc, doc.getObject(name))
         except Exception as e:
             log.report("warning", "Can't drag %s: %s" % (link.Label, e))
             self.finish(moved_ok=False)
@@ -120,6 +120,7 @@ class AssemblyDrag:
         doc_name, link_name, held, start = self.doc_name, self.link_name, self._held, self._start
         self.doc_name = self.link_name = self._start = None
         self._held = []
+        assembly.let_go(doc_name)
         doc = App.getDocument(doc_name) if not closing and doc_name in App.listDocuments() else None
         moved, label = False, link_name
         try:

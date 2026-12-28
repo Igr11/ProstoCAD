@@ -1,15 +1,13 @@
-"""Readable wireframe: FreeCAD draws Wireframe with each object's own line color and width (thin and nearly black,
-invisible on the dark theme's background). While Wireframe is on, InCad gives the shown objects thick lines in the
-theme's line color, keeping each object's own lines on its view (a hidden property), and Shaded puts them back. A
-file saved in Wireframe keeps that property, so InCad puts the normal lines back when it is opened again."""
+"""Wireframe on and off (drawn by wire_view), remembered for each file while it is open. Up to 0.18.16 Wireframe gave
+the objects thick lines and kept their own ones on their views (a hidden property); a file saved in it still has that
+property, so the normal lines are put back when it is opened."""
 import json
 
 import FreeCAD as App
 
-WIRE = {"light": ((0.10, 0.10, 0.12), 3.0), "dark": ((0.86, 0.89, 0.93), 3.0)}
 KEEP = "InCadNormalLines"  # on a view provider: [color, width] before Wireframe
 
-_active = set()  # document names shown in Wireframe
+_active = {}  # document name shown in Wireframe -> [its views' WireView]
 
 
 def _views(doc):
@@ -17,25 +15,6 @@ def _views(doc):
         vo = getattr(o, "ViewObject", None)
         if vo is not None and "LineColor" in vo.PropertiesList and "LineWidth" in vo.PropertiesList:
             yield o, vo
-
-
-def _same(stored, color):
-    """A color as FreeCAD stores it (32-bit floats: 0.86 reads 0.8600000143) is the same as `color`."""
-    return all(abs(a - b) < 1e-3 for a, b in zip(tuple(stored)[:3], color))
-
-
-def _put_wire(doc, theme):
-    color, width = WIRE.get(theme, WIRE["light"])
-    views = list(_views(doc))
-    for o, vo in views:  # every object's own lines first: a Body passes its line settings on to its features
-        if KEEP not in vo.PropertiesList:
-            vo.addProperty("App::PropertyString", KEEP, "InCad", "The object's lines before Wireframe")
-            vo.setPropertyStatus(KEEP, "Hidden")
-            setattr(vo, KEEP, json.dumps([list(vo.LineColor), vo.LineWidth]))
-    for o, vo in views:
-        if not _same(vo.LineColor, color) or abs(vo.LineWidth - width) > 1e-6:
-            vo.LineColor = color
-            vo.LineWidth = width
 
 
 def _put_back(doc):
@@ -51,26 +30,54 @@ def _put_back(doc):
         vo.removeProperty(KEEP)
 
 
+def _views3d(doc):
+    import FreeCADGui as Gui
+    gdoc = Gui.getDocument(doc.Name)
+    return list(gdoc.mdiViewsOfType("Gui::View3DInventor")) if gdoc is not None else []
+
+
+def _draw(doc, theme):
+    """Every 3D view of the file has its Wireframe, as things are now."""
+    from incad.ui import wire_view
+    mine = _active[doc.Name]
+    views = {wire_view._key(v.getSceneGraph()): v for v in _views3d(doc)}
+    for w in [w for w in mine if w.key not in views]:  # a view that was closed
+        mine.remove(w)
+        w.close()
+    for key, v in views.items():
+        if not any(w.key == key for w in mine):
+            mine.append(wire_view.WireView(v, theme))
+    for w in mine:
+        w.set_theme(theme)
+        w.set_awake(True)
+        w.sync()
+
+
 def set_wireframe(doc, on, theme):
     """Called when the draw style changes in the view of `doc`."""
     if doc is None:
         return
     if on:
-        _active.add(doc.Name)
-        _put_wire(doc, theme)
+        _active.setdefault(doc.Name, [])
+        _draw(doc, theme)
     else:
-        _active.discard(doc.Name)
-        _put_back(doc)
+        for w in _active.pop(doc.Name, ()):
+            w.close()
 
 
 def refresh(doc, theme):
-    """New objects (or a theme change) while Wireframe is on get the wireframe lines too; a document that is not in
-    Wireframe (a file saved in it and opened again) gets its normal lines back."""
+    """After every change: new Solids and the theme's colours in a file shown in Wireframe; the other files' pictures
+    let be (an assembly shows the parts of files of their own). A file saved in the old Wireframe gets its lines back."""
     for name in [n for n in _active if n not in App.listDocuments()]:  # closed documents
-        _active.discard(name)
+        for w in _active.pop(name):
+            w.close()
+    for name, mine in _active.items():
+        if doc is None or name != doc.Name:
+            for w in mine:
+                w.set_awake(False)
     if doc is None:
         return
     if doc.Name in _active:
-        _put_wire(doc, theme)
-    elif any(KEEP in vo.PropertiesList for _, vo in _views(doc)):
+        _draw(doc, theme)
+    if any(KEEP in vo.PropertiesList for _, vo in _views(doc)):
         _put_back(doc)

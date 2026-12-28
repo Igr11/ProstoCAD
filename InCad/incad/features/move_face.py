@@ -26,7 +26,7 @@ FIELDS = (
     Field("faces", "Faces", "picks", pick="face"),
     Field("extent", "Extent", "choice", (("distance", "Distance"), ("to", "To")), "distance"),
     # starts at 0: nothing moves until a value is typed or the arrow dragged (5 mm opened refused on small parts)
-    Field("distance", "Distance", "value_length", default="0 mm", show_if=("extent", ("distance",))),
+    Field("distance", "Distance", "value_length", default="0 mm", show_if=("extent", ("distance",)), signed=True),
     Field("to", "To", "pick", pick="move_to", show_if=("extent", ("to",))),
     Field("mode", "Neighbours", "choice", (("inventor", "Smart"), ("step", "Step"), ("together", "Together")),
           "inventor"),

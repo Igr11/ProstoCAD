@@ -238,8 +238,9 @@ def _grown(doc, name, label, tool, base_feature, expr):
     obj = doc.getObject(name) if name else None
     if not _is_grown(obj):
         obj = doc.addObject("Part::FeaturePython", "CombineGrown")
-        obj.addProperty("App::PropertyLink", "Tool", "InCad", "The tool solid")
-        obj.addProperty("App::PropertyLink", "Base", "InCad", "The base solid's feature before the Boolean")
+        # (Global: the tool and the base are in Solids of their own, a plain link was warned about each time)
+        obj.addProperty("App::PropertyLinkGlobal", "Tool", "InCad", "The tool solid")
+        obj.addProperty("App::PropertyLinkGlobal", "Base", "InCad", "The base solid's feature before the Boolean")
         obj.addProperty("App::PropertyDistance", "Value", "InCad", "The clearance")
         obj.addProperty("App::PropertyEnumeration", "Join", "InCad", "How offset faces meet")
         obj.Join = ["Arc", "Tangent", "Intersection"]
@@ -349,7 +350,7 @@ def _build_with(doc, f, base, values, fallback=""):
     ref = "%s.%s" % (model.MODEL_NAME, name) if name else None
     grow = {"cavity": ref, "split": "%s / 2" % ref} if ref else {}
     shrink = {"tool": "-%s" % ref, "split": "-%s / 2" % ref} if ref else {}
-    helpers, group = {}, []
+    helpers, group, new_fits = {}, [], []
     for tool in tools:
         old = old_helpers.get(tool.Name, {})
         mine = {}
@@ -366,6 +367,7 @@ def _build_with(doc, f, base, values, fallback=""):
             if fit is None:
                 fit = doc.addObject("PartDesign::Body", "Fit")
                 fit.BaseFeature = s
+                new_fits.append((fit, tool))
             fit.Label = "%s fit" % tool.Label
             mine["fit"] = fit.Name
         helpers[tool.Name] = mine
@@ -384,6 +386,10 @@ def _build_with(doc, f, base, values, fallback=""):
             doc.removeObject(old["fit_shape"])
     try:
         _check_helpers(doc, helpers, tools)
+        from incad.core import document
+        for fit, tool in new_fits:  # the tool's copy looks as the tool does (it came grey)
+            document.look_like(fit, tool)
+            document.look_like(fit.Tip, tool)
     except ValueError as e:
         if clearance <= 0:
             raise
@@ -488,6 +494,8 @@ def create(doc, body, profile, values):
         raise ValueError("The base can't be a tool: pick the other solid(s) as tools")
     tip = base.Tip
     f = base.newObject("PartDesign::Boolean", "Combine")
+    from incad.core import document
+    document.look_like(f, tip)  # (FreeCAD gives a step made from code its own grey: the cut part lost its colour)
     if hasattr(f, "FuzzyTolerance"):
         f.FuzzyTolerance = FUZZY
     try:

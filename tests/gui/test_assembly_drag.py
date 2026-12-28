@@ -10,7 +10,7 @@ import harness  # noqa: E402
 import FreeCAD as App  # noqa: E402
 import FreeCADGui as Gui  # noqa: E402
 from pivy import coin  # noqa: E402,F401
-from incad.qt import QtCore, QtGui, QtWidgets  # noqa: E402
+from incad.qt import QtCore, QtGui, QtWidgets, viewport_of  # noqa: E402
 from incad import actions  # noqa: E402
 from incad.core import assembly, commands, prefs, safe, tree  # noqa: E402
 from incad.features import constraints as C  # noqa: E402
@@ -106,7 +106,7 @@ def view():
 
 
 def viewport():
-    return view().graphicsView().viewport()
+    return viewport_of(view())
 
 
 def screen_of(point):
@@ -338,11 +338,13 @@ def test_8f_no_drag_while_a_sketch_is_open_in_another_tab():
     assert plate.Name != ST["asm"]
     s().sketches.edit(plate.getObject("S"))  # InCad's route, never a raw setEdit on a sketch
     harness.pump(800)
-    assert Gui.getDocument(plate.Name).getInEdit() is not None
+    from incad.sketch_next import session
+    open_sketch = lambda: session.current() is not None or Gui.getDocument(plate.Name).getInEdit() is not None  # 0.18
+    assert open_sketch()
     s()._back_to(doc())  # the assembly's tab
     harness.pump(800)
     assert App.ActiveDocument.Name == ST["asm"]
-    assert Gui.getDocument(plate.Name).getInEdit() is not None, "the sketch stays open in its own tab"
+    assert open_sketch(), "the sketch stays open in its own tab"
     n0 = len(doc().UndoNames)
     pos = top_of("t")
     drag = s().asm_drag
@@ -352,7 +354,7 @@ def test_8f_no_drag_while_a_sketch_is_open_in_another_tab():
     finally:
         del drag._component_at
     harness.pump(300)
-    in_edit = Gui.getDocument(plate.Name).getInEdit() is not None
+    in_edit = open_sketch()
     if began:
         s().asm_drag.finish(moved_ok=False)
     assert not began and in_edit and not s().asm_drag.active(), \

@@ -64,7 +64,7 @@ def points(doc):
     from incad.core import assembly
     out = []
     for c in assembly.components(doc):
-        if not assembly.is_grounded(c) or assembly.is_suppressed(c):
+        if not assembly.shown_grounded(c) or assembly.is_suppressed(c):
             continue
         try:
             bb = c.Shape.BoundBox

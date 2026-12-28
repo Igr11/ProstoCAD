@@ -116,12 +116,12 @@ def faulty(shape, limit=None):
         if proc.poll() is not None:  # the worker itself crashed on the shape: OCC could not check it
             _close()
             from incad.core import log
-            log.report("info", "Full check: the checking process stopped on this shape; taken as it is")
+            log.logger().info("Full check: the checking process stopped on this shape; taken as it is")
             return None
         if time.monotonic() > end:
             _close()
             from incad.core import log
-            log.report("info", "Full check stopped after %g s: the shape taken as it is" % limit)
+            log.logger().info("Full check stopped after %g s: the shape taken as it is", limit)
             return None
         try:
             safe.stop_if_esc("the check")

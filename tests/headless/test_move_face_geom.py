@@ -181,7 +181,7 @@ class FrustumTest(unittest.TestCase):
         for d in (5, 7):  # at +5 the top shrinks to a point, past it the outline would turn inside out
             with self.assertRaises(ValueError) as e:
                 mf.apply(fr, [top(fr)], d, "inventor")
-            self.assertEqual(str(e.exception), mf.TOO_LARGE_MSG, d)
+            self.assertEqual(str(e.exception), mf.CLOSES_MSG, d)
 
 
 # non-convex tops: an L and a U, 40 x 30 overall, walls 10 wide

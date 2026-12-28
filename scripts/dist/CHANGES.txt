@@ -5,6 +5,24 @@ This build: VERSION
 Newest build first. The build name is the name of the zip file.
 
 
+Unreleased
+----
+- Wireframe looks as in ProstoCAD 0.20: the edges in front are light, those behind pale, round faces have their outline and no seam lines. Faces and front edges are picked as in Shaded.
+- The buttons in the windows (Boolean's Apply to, Extrude's Operation and others) are as wide as their words again: FreeCAD's own style made them wide and the window with them.
+- Make Assembly opens the assembly with all of it in view, and Edit from an assembly opens the part itself in view, not the parts around it.
+- Open sketch: the status line says how many ways it can still move (it said Fully constrained at once, even for an empty sketch).
+- Open sketch: its dimensions are in Parameters at once, and can be changed, renamed or deleted there before Finish Sketch.
+- Boolean keeps the colour of the part, and the tool's grown copy has the tool's colour (both turned grey); in an assembly too.
+- New Split and Boolean steps no longer write "out of the allowed scope" in the report. In a file made before, the warning may stay.
+- Split names the new piece after the Solid it was cut from: Plate gives Plate 2.
+- The tree of an assembly opens with the parts' histories closed, and keeps what you open or close.
+- While a part of an assembly is dragged, the other parts are no longer shown as Grounded.
+- When a changed size takes away an edge a fillet or chamfer stood on, the status line says so in red.
+- Emboss no longer shows "Full check stopped": it is written in the log only.
+- Worm Gear says Building… while it is being made.
+- Move Face: when the moved face itself would close up, the message says that, not that a neighbouring face would vanish.
+- Move Face: a distance below zero can be typed again (it moves the face inward); the window kept the old value.
+
 0.18.15
 ----
 - Coil by the spring's circle: a circle on any plane is its outside or inside diameter, the wire has a size of its own. Height, pitch and turns (two are given, the third is worked out), a start point and angle, To a face or a point, a cone, a flat spiral, flat ends; Cut goes into the part by itself, New Solid makes the coil a Solid of its own even where it touches the part. The way from the wire's section stays, now with closed and ground ends too. Before, a circle drawn as the spring's size gave a solid cylinder without a word. A Coil of an older file opens and edits as it did.

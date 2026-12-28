@@ -25,12 +25,12 @@ def fonts():
 
 def names(sk):
     """{name: value in mm or degrees} of the part's named values outside this sketch (dimensions of its other
-    sketches, the features' dN: a Text's Size): what a formula in the sketch may use, as in the old program."""
+    sketches, the features' dN: a Text's Size; the user's own parameters): what a formula in the sketch may use, as in the old program."""
     import FreeCAD as App
-    from incad.core import model, sketch as sketches
+    from incad.core import document, model, sketch as sketches
     own = {name for name, s, _ in sketches.dimensions(sk.Document) if s is sk}
     out = {}
-    for name, _formula, value in model.model_parameters(sk.Document):
+    for name, _formula, value in model.model_parameters(sk.Document) + document.list_parameters(sk.Document):
         if name in own:
             continue
         try:

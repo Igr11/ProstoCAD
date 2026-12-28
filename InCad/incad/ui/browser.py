@@ -111,6 +111,7 @@ class ModelBrowser(QtWidgets.QWidget):
         self.setAttribute(QtCore.Qt.WA_StyledBackground, True)
         self._theme = theme
         self._nodes = []
+        self._opened = {}  # an assembly's file -> {a row's path: open or not, as the user left it}
         self._loading = False
         self._params_enabled = True
         col = QtWidgets.QVBoxLayout(self)
@@ -161,8 +162,11 @@ class ModelBrowser(QtWidgets.QWidget):
         col.addWidget(self.params, 1)
 
     # ----- tree -----
-    def set_nodes(self, nodes):
-        """Rebuild the tree; the selected rows and an Origin the user opened survive the rebuild."""
+    def set_nodes(self, nodes, key=None):
+        """Rebuild the tree; the selected rows and an Origin the user opened survive the rebuild. An assembly's parts
+        come closed (their histories pushed Relationships out of sight); what the user opens or closes there stays so:
+        key names the file it is remembered for."""
+        self._open_key = key if key is not None else getattr(self, "_open_key", "")
         selected = self.selected_names()
         self._nodes = nodes
         self._rebuilding = True
@@ -174,6 +178,11 @@ class ModelBrowser(QtWidgets.QWidget):
             for item in self._items():
                 if item.data(0, KIND_ROLE) == "origin":
                     item.setExpanded(getattr(self, "_origin_open", False))
+            if self._is_assembly():
+                was = self._opened.get(self._open_key, {})
+                for item in self._items():
+                    if item.childCount():
+                        item.setExpanded(was.get(self._path(item), item.data(0, KIND_ROLE) != "component"))
         finally:
             self._rebuilding = False
         if selected:
@@ -216,6 +225,23 @@ class ModelBrowser(QtWidgets.QWidget):
     def _on_expanded(self, item, expanded):
         if item.data(0, KIND_ROLE) == "origin" and not getattr(self, "_rebuilding", False):
             self._origin_open = expanded
+        if not getattr(self, "_rebuilding", False) and self._is_assembly():
+            self._opened.setdefault(self._open_key, {})[self._path(item)] = expanded
+
+    def _is_assembly(self):
+        return bool(self._nodes) and self._nodes[0].kind == "assembly"
+
+    @staticmethod
+    def _path(item):
+        """The row by its place in the tree (kinds and names from the top; an assembly's own name may change)."""
+        out = []
+        while item is not None:
+            kind = item.data(0, KIND_ROLE)
+            out.append(kind if kind in ("assembly", "relationships") else
+                       (kind, item.data(0, NAME_ROLE), item.data(0, LABEL_ROLE)) if kind != "component" else
+                       (kind, item.data(0, NAME_ROLE)))
+            item = item.parent()
+        return tuple(reversed(out))
 
     def _item(self, node):
         item = QtWidgets.QTreeWidgetItem([node.label + ("    " + node.detail if node.detail else "")])

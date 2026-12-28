@@ -333,6 +333,7 @@ QLabel#FwTitle {{ color: {p['text']}; font-weight: bold; background: transparent
 QFrame#FwCard {{ background: {c['card']}; border: 1px solid {c['card_line']}; border-radius: 8px; }}
 QLabel#FwLabel {{ color: {p['text_dim']}; background: transparent; }}
 QFrame#FwTrack {{ background: {c['track']}; border: none; border-radius: 6px; }}
+QPushButton#FwTile, QPushButton#FwButton, QPushButton#FwOk {{ min-width: 0; }}
 QPushButton#FwTile {{ background: {c['tile']}; border: 1px solid {c['tile_line']}; border-radius: 4px; color: {p['text_dim']};
     padding: 0 1px; }}
 QPushButton#FwTile:hover {{ color: {p['text']}; }}

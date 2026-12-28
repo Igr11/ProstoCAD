@@ -204,6 +204,11 @@ _LINKS = {}  # document -> safe.link_snapshot of it after the last recompute (se
 
 
 def _follow_holes(doc):
+    _follow_part(doc)
+    _say_broken(doc)  # whatever the follow did or left alone
+
+
+def _follow_part(doc):
     """After a recompute (not while a dialog owns the model): holes that measured the part once follow it. A follow
     that fails rolls back, and the rollback's recompute brought it here again, for ever (the finder): with no new
     undo step since the last run that changed nothing, nothing is tried again."""
@@ -212,6 +217,7 @@ def _follow_holes(doc):
     try:
         if safe.busy() or safe.edit_open() or doc.Name not in __import__("FreeCAD").listDocuments():
             return
+        _BROKEN.setdefault(doc.Name, {o.Name for o in doc.Objects if "Invalid" in o.State})
         links = _LINKS.get(doc.Name)  # a sketch or parameter edit lost a fillet's edges: found again first
         if links and safe.repair_links(doc, links):
             doc.recompute()
@@ -226,6 +232,28 @@ def _follow_holes(doc):
             log.report("info", "Following the part: %s" % ", ".join(moved))
     except Exception:
         log.logger().exception("holes follow the part")
+
+
+_BROKEN = {}  # document name -> the steps that were failed when last looked
+
+
+def _say_broken(doc):
+    """A step that failed after the change was already kept (its edges looked for again, a hole measured again: outside
+    any undo step) is said in red: it stood red in the tree with no word."""
+    from incad.core import safe
+    try:
+        import FreeCAD as App
+        if doc.Name not in App.listDocuments() or safe.busy() or safe.edit_open():
+            return
+        now = {o.Name for o in doc.Objects if "Invalid" in o.State}
+        was, _BROKEN[doc.Name] = _BROKEN.get(doc.Name, now), now
+        if not now - was:
+            return
+        why = [w for _n, w in safe.broken_now(doc, {o.Name for o in doc.Objects} - (now - was), set(), deep=False)]
+        if why:
+            log.report("error", "; ".join(why))
+    except Exception:
+        log.logger().exception("failed steps said")
 
 
 class _MeasurePicker:
@@ -246,6 +274,15 @@ class _MeasurePicker:
 
     def clearSelection(self, doc_name):
         self._again()
+
+
+def fit_new_view(doc):
+    """A file just opened by a command: all of it in view (FreeCAD's own camera stands close at the origin)."""
+    import FreeCADGui as Gui
+    try:
+        Gui.getDocument(doc.Name).ActiveView.fitAll()
+    except Exception:
+        log.logger().exception("the new view fitted")
 
 
 def _fit_points_in_view(view, points):
@@ -2873,10 +2910,16 @@ class Shell(QtCore.QObject):
         from incad.core import safe
         from incad.core import sketch as sketches
         doc = self._doc()
+        if self._change_drawn(old, lambda s: s.rename_dimension(old, new)):
+            return
         if doc is not None:
             from incad.core import model
-            self._parameters_said(safe.run_safely("Rename %s" % old,
-                                                  lambda: model.rename_model_parameter(doc, old, new), doc))
+            r = safe.run_safely("Rename %s" % old, lambda: model.rename_model_parameter(doc, old, new), doc)
+            self._parameters_said(r)
+            drawn = self._drawn_sketch(doc)
+            if r.ok and drawn is not None:
+                drawn.outside_renamed(old, new)
+            self._drawn_follows()
         self.schedule_refresh()
 
     def _on_parameter_clicked(self, name):
@@ -3872,15 +3915,14 @@ class Shell(QtCore.QObject):
                 document.settle_end_marker(doc)  # End of Part above sketches, then a feature added after it
             except Exception:
                 log.logger().exception("End of Part mark")
-        self.browser.set_nodes(tree.build(doc))
+        self.browser.set_nodes(tree.build(doc), doc.Name if doc is not None else "")
         self._sync_sketch_markers(doc if is_part else None, editing)
         from incad.core import sketch as sketches
-        self.browser.set_parameters(document.list_parameters(doc) if is_part or is_asm else [],
-                                    sketches.model_parameters(doc) if is_part or is_asm else [])
+        self._show_parameters(doc if is_part or is_asm else None)
         self.browser.set_parameters_enabled(is_part or is_asm)
         self.refresh_parameters_window(doc if is_part or is_asm else None)
         self.status.set_units(document.part_units(doc) if is_part or is_asm else None)
-        self.status.set_dof(editing.DoF if editing is not None else None)
+        self.status.set_dof(self._free_of(editing))
         if is_part:
             bodies = document.bodies(doc)
             features = sum(1 for b in bodies for o in b.Group if o.TypeId != "Sketcher::SketchObject")
@@ -4441,6 +4483,7 @@ class Shell(QtCore.QObject):
             App.closeDocument(part.Name)
             part = App.openDocument(path)
             link.Document.recompute()
+            fit_new_view(part)  # (before the parts around it are drawn: the part itself is what is edited)
         App.setActiveDocument(part.Name)
         Gui.ActiveDocument = Gui.getDocument(part.Name)
         self._adopt_foreign_part(part, link.Document)
@@ -4950,6 +4993,65 @@ class Shell(QtCore.QObject):
         self.schedule_refresh()
 
 
+    # ----- the open sketch: its dimensions and free ways are in the drawing until Finish -----
+    @staticmethod
+    def _drawn_sketch(doc):
+        """The sketch session open in this document, or None."""
+        from incad.sketch_next import session
+        s = session.current()
+        try:
+            return s if s is not None and doc is not None and s.sk.Document is doc else None
+        except Exception:  # its document was just closed
+            return None
+
+    def _free_of(self, editing):
+        """The status bar's count for the sketch being edited; None (nothing said) while nothing is drawn."""
+        if editing is None:
+            return None
+        drawn = self._drawn_sketch(editing.Document)
+        if drawn is not None:
+            return drawn.free
+        return editing.DoF if editing.GeometryCount else None
+
+    def _show_parameters(self, doc):
+        from incad.core import document
+        from incad.core import sketch as sketches
+        model_rows = sketches.model_parameters(doc) if doc is not None else []
+        drawn = self._drawn_sketch(doc)
+        if drawn is not None:
+            model_rows = drawn.model_rows(model_rows)
+        self.browser.set_parameters(document.list_parameters(doc) if doc is not None else [], model_rows)
+
+    def sketch_values_changed(self):
+        """The drawing changed: the count and the Parameters only (the rest of the panels has nothing new)."""
+        if self.status is None or self.ribbon is None:
+            return
+        doc = self._doc()
+        drawn = self._drawn_sketch(doc)
+        if drawn is None:
+            return
+        self.status.set_dof(drawn.free)
+        self._show_parameters(doc)
+        self.refresh_parameters_window(doc)
+
+    def _change_drawn(self, name, change):
+        """change(session) on a dimension of the open sketch; False when the name is not one of its own."""
+        drawn = self._drawn_sketch(self._doc())
+        if drawn is None or name not in drawn.dimension_names():
+            return False
+        wrong = change(drawn)
+        if wrong:
+            log.report("error", wrong)
+        if self.parameters_window is not None:
+            self.parameters_window.set_message(wrong or "")
+        self.schedule_refresh()  # (refused: the cell back to what holds)
+        return True
+
+    def _drawn_follows(self):
+        drawn = self._drawn_sketch(self._doc())
+        if drawn is not None:
+            drawn.names_changed()
+
     # ----- Parameters window -----
     def open_parameters_window(self):
         """The Parameters button: its window (every parameter, what uses it, Delete Unused); a second click brings
@@ -4977,6 +5079,9 @@ class Shell(QtCore.QObject):
         from incad.core import param_table
         try:
             rows = param_table.rows(doc) if doc is not None else []
+            drawn = self._drawn_sketch(doc)
+            if drawn is not None:
+                rows = drawn.table_rows(rows)
         except Exception:
             log.logger().exception("Parameters window rows")
             rows = []
@@ -4993,7 +5098,9 @@ class Shell(QtCore.QObject):
         doc = self._doc()
         if doc is None:
             return
-        r = safe.run_safely("Delete Unused Parameters", lambda: param_table.delete_unused(doc), doc)
+        drawn = self._drawn_sketch(doc)
+        keep = [r[1] for r in param_table.rows(doc) if drawn.uses(r[1])] if drawn is not None else ()
+        r = safe.run_safely("Delete Unused Parameters", lambda: param_table.delete_unused(doc, keep), doc)
         if self.parameters_window is not None:
             if r.ok:
                 text = ("Deleted %d: %s" % (len(r.value), ", ".join(r.value))) if r.value else "Nothing unused"
@@ -5319,6 +5426,8 @@ class Shell(QtCore.QObject):
         from incad.core import document, safe
         from incad.core import sketch as sketches
         doc = self._doc()
+        if self._change_drawn(name, lambda s: s.set_dimension(name, text)):
+            return
         if doc is not None:
             from incad.core import model
             if model.is_model_parameter(doc, name):
@@ -5326,11 +5435,21 @@ class Shell(QtCore.QObject):
             else:
                 r = safe.run_safely("Set %s" % name, lambda: document.set_parameter(doc, name, text), doc)
             self._parameters_said(r)
+            self._drawn_follows()
         self.schedule_refresh()
 
     def _on_parameter_removed(self, name):
         from incad.core import document, safe, sketch
         doc = self._doc()
+        if self._change_drawn(name, lambda s: s.remove_dimension(name)):
+            return
+        drawn = self._drawn_sketch(doc)
+        if drawn is not None and drawn.uses(name):
+            why = "%s is used by %s" % (name, drawn.sk.Label)
+            log.report("error", why)
+            if self.parameters_window is not None:
+                self.parameters_window.set_message(why)
+            return
         if doc is not None:
             from incad.core import model
             sk, index = sketch.find_dimension(doc, name)

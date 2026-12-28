@@ -1649,6 +1649,9 @@ class FeatureSession(QtCore.QObject):
         self._previewing = True
         start = time.perf_counter()
         self._background(True)
+        building = getattr(self.kind, "SLOW", False)
+        if building:
+            self._say_building(True)
         try:
             self._preview_now()
             took = time.perf_counter() - start
@@ -1664,11 +1667,31 @@ class FeatureSession(QtCore.QObject):
                 self.dialog.set_error(str(e))
         finally:
             self._background(False)
+            if building:
+                self._say_building(False)
             self._previewing = False
             after, self._after_preview = self._after_preview, None  # never kept for a later preview
         self._job_started()
         if after and not self._closed:  # OK / Apply / Cancel pressed while the preview computed
             getattr(self, after)()
+
+    def _say_building(self, on):
+        """Building… in the window and the wait cursor while a slow feature is made (it stood still with no word)."""
+        from incad.qt import QtGui, QtWidgets
+        if on:
+            QtWidgets.QApplication.setOverrideCursor(QtGui.QCursor(QtCore.Qt.WaitCursor))
+        else:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        d = self.dialog
+        if d is None or not hasattr(d, "note"):
+            return
+        if on:
+            d.note("Building…")
+            d.adjustSize()
+            d.repaint()  # now: nothing is painted while it computes
+        elif d.warn.text() == "Building…":
+            d.note("")
+            d.adjustSize()
 
     # ----- the Shell computed in a process of its own (the user: the window must not stand still; answers 16-20) -----
     def _background(self, on):

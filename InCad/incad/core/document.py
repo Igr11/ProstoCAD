@@ -219,6 +219,27 @@ def _profile_of(feature):
     return prof[0] if isinstance(prof, (tuple, list)) and prof else prof
 
 
+def look_like(obj, source):
+    """The colour and lines of `source` (a Solid, its step, or an assembly's link to one) on `obj`; a source with
+    faces of their own colours gives its first one (its faces are not obj's)."""
+    import FreeCAD as App
+    if not App.GuiUp or obj is None or source is None:
+        return
+    if source.isDerivedFrom("App::Link"):
+        source = source.getLinkedObject(True)
+    vo, svo = getattr(obj, "ViewObject", None), getattr(source, "ViewObject", None)
+    if vo is None or svo is None:
+        return
+    for prop in ("ShapeAppearance", "LineColor", "PointColor", "LineWidth"):
+        if not (hasattr(svo, prop) and hasattr(vo, prop)):
+            continue
+        try:
+            value = getattr(svo, prop)
+            setattr(vo, prop, list(value)[:1] if prop == "ShapeAppearance" else value)
+        except Exception:
+            pass
+
+
 def show_like(feature, base):
     """A Python feature made from code (Split, Hole ▸ Chamfer) gets a view provider with no display mode, so it
     draws nothing when it is the Tip: give it the display mode and look of the step before it."""

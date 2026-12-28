@@ -15,6 +15,7 @@ PARALLEL_MSG = "Pick a face, plane, edge or point parallel to the faces"
 ROUND_MSG = "A neighbouring face is round: Smart can't follow it yet — try Step or Together"
 WALLS_MSG = "The walls around the chamfer / fillet must run along the move — try Smart or Step"
 TOO_LARGE_MSG = "The move is too large: a neighbouring face would vanish"
+CLOSES_MSG = "The move is too large: the face itself would close up"
 GONE_MSG = "A face to move is no longer there"
 _TOL = 1e-6
 _ANG = 1e-6
@@ -267,7 +268,7 @@ def _moved_edges(shape, face, wire, n, d):
         if _straight(e):
             old = e.Vertexes[-1].Point - e.Vertexes[0].Point
             if (b - a).dot(old) <= _TOL:  # shrunk to nothing, or turned round: the outline would cross itself
-                raise ValueError(TOO_LARGE_MSG)
+                raise ValueError(CLOSES_MSG)
             pairs.append((e, Part.LineSegment(a, b).toShape()))
         else:
             pairs.append((e, e.translated(n * d)))

@@ -216,7 +216,7 @@ class HandleDrag:
         self._held = [c.Name for c in assembly.components(doc) if c is not link
                       and not assembly.is_grounded(c) and not assembly.is_suppressed(c)]
         for name in self._held:
-            assembly.ground(doc.getObject(name))
+            assembly.hold(doc, doc.getObject(name))
         from incad.core import gear_train
         own = gear_train.axis_of(doc, link.Name) if h.kind == "turn" else None
         if own is not None and abs(abs(h.axis.dot(own[1])) - 1) < 1e-6:  # turning a gear on its own axis
@@ -287,6 +287,7 @@ class HandleDrag:
         if not self.started:
             return False
         self.started = False
+        assembly.let_go(self.doc_name)
         doc = None if closing else self._doc()
         if doc is None:
             return False

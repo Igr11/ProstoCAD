@@ -141,6 +141,34 @@ def ground(link):
     j.Label = "Grounded %s" % link.Label
 
 
+_HELD = {}  # document name -> the parts a drag holds still meanwhile (grounded for the solver only, never the user's)
+
+
+def hold(doc, link):
+    """While a part is dragged the others are grounded so that only it moves; nobody grounded them: the tree, the words
+    in the view and the padlock keep still about it."""
+    ground(link)
+    _HELD.setdefault(doc.Name, set()).add(link.Name)
+    if App.GuiUp:
+        for j in joints(doc):
+            if getattr(j, "ObjectToGround", None) is link:
+                j.ViewObject.Visibility = False
+
+
+def let_go(doc_name):
+    """The drag is over (its grounds are taken off by the drag itself)."""
+    _HELD.pop(doc_name, None)
+
+
+def is_held(link):
+    return link.Name in _HELD.get(link.Document.Name, ())
+
+
+def shown_grounded(link):
+    """Grounded by the user (what the tree and the view say)."""
+    return is_grounded(link) and not is_held(link)
+
+
 def unground(link):
     doc = link.Document
     for j in joints(doc):

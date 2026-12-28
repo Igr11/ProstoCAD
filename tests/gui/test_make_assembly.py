@@ -6,6 +6,7 @@ import tempfile
 sys.path.insert(0, os.path.join(os.environ["INCAD_REPO"], "tests", "gui"))
 sys.path.insert(0, os.path.join(os.environ["INCAD_REPO"], "tests"))
 import harness  # noqa: E402
+import new_window  # noqa: E402  (0.18: the new feature windows, typed as a person types)
 import FreeCAD as App  # noqa: E402
 import FreeCADGui as Gui  # noqa: E402
 from incad.qt import QtCore, QtWidgets  # noqa: E402
@@ -190,8 +191,7 @@ def test_4_mate_by_picks_in_the_assembly_view():
     fs = shell.instance().feature_session
     assert fs is not None, "the Mate's dialog"
     w = fs.dialog.field("offset")
-    w.setText("3 mm")
-    w.editingFinished.emit()
+    new_window.type_value(fs.dialog, "offset", "3 mm")
     harness.pump(1500)
     fs.dialog.ok_button.click()
     harness.pump(1500)
