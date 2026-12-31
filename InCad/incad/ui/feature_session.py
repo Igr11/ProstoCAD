@@ -324,6 +324,7 @@ class FeatureSession(QtCore.QObject):
         self._timer.setSingleShot(True)
         self._timer.setInterval(250)
         self._timer.timeout.connect(self._preview)
+        self._helper = None  # the kind's own part of its window (kind.window_helper: Thread's saved threads)
         self._previewing = False
         self._risky = False  # the last preview was refused as risky (a Sweep bent too tight): OK asks, saves, builds
         self._after_preview = None
@@ -387,8 +388,10 @@ class FeatureSession(QtCore.QObject):
         try:
             if self.creating:
                 values = self.kind.defaults(doc, self.body, self.profile)
+                start_build = values.get("build")
                 again = _AGAIN.pop(getattr(self.kind, "__name__", ""), None)  # Apply +: the last one's settings
                 if again:
+                    start_build = again.get("_start_build")
                     values.update({k: v for k, v in again.items() if k in values})
                 if getattr(self.kind, "NEEDS_PROFILE", True) and self._areas is not None and not self._areas.picked:
                     self.feature = None  # no area taken yet: made with the first click on one
@@ -426,6 +429,9 @@ class FeatureSession(QtCore.QObject):
             for key in locked:  # can't change on an existing feature (a gear set's update copes with them all)
                 if key in self.dialog._widgets:
                     self.dialog.field(key).setEnabled(False)
+        helper = getattr(self.kind, "window_helper", None)
+        if helper is not None:
+            self._helper = helper(self, start_build if self.creating else None)
         self.dialog.changed.connect(self._changed)
         self._sync_choices(self.dialog.values())
         self.dialog.accepted.connect(self.ok)
@@ -1535,6 +1541,10 @@ class FeatureSession(QtCore.QObject):
         """throttle: a value that keeps changing (a drag) is previewed every interval, not only once it rests."""
         if self._closed or self.dialog is None:
             return  # a change reported while (or after) the dialog closed: nothing to preview
+        if self._helper is not None:
+            if self._helper.edited():
+                return  # a line of its list (Save as…): nothing of the feature changed
+            values = self.dialog.values()
         values = self._follow(values)
         self._sync_choices(values)
         if self.dialog is None:
@@ -1835,6 +1845,8 @@ class FeatureSession(QtCore.QObject):
             self._sync_pick_view()
         elif key and self.dialog.field_def(key).pick in self._ON_BASE:
             self._sync_pick_view()  # the first pick just made the feature: show the base again for the next pick
+        if self._helper is not None:
+            self._helper.previewed()
         if self.on_previewed is not None:
             try:
                 self.on_previewed()
@@ -2410,6 +2422,8 @@ class FeatureSession(QtCore.QObject):
             return
         kind = self.kind
         carried = _carried(kind, self.dialog.values()) if self.dialog is not None else {}
+        if self._helper is not None and carried:
+            carried = self._helper.carry(carried)
         self._applying = True
         try:
             self.ok()
@@ -2505,6 +2519,8 @@ class FeatureSession(QtCore.QObject):
             after = getattr(self.kind, "after_ok", None)  # what the kind does next (Split ▸ Make Assembly)
             if after is not None and self._committed and _feature_alive(self.feature):
                 values, feature = dict(self._applied or {}), self.feature
+                if self._helper is not None:
+                    values = self._helper.keep(values)
                 QtCore.QTimer.singleShot(0, lambda: after(self.doc, feature, values))
 
     def _finish_steps(self, commit):

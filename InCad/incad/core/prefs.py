@@ -217,6 +217,29 @@ def set_thread_preset(values):
     _s().set("str", "ThreadPreset", json.dumps(values or {}, sort_keys=True))
 
 
+def saved_threads():
+    """Thread ▸ Saved thread: [(name, its form), …] by name; what is not a thread is left out."""
+    import json
+    from incad.features import thread
+    try:
+        got = json.loads(_s().get("str", "SavedThreads", "") or "{}")
+    except ValueError:
+        return []
+    if not isinstance(got, dict):
+        return []
+    kinds = {f.key: f.kind for f in thread.FIELDS}
+
+    def form(v):
+        return {k: v[k] for k in thread.SAVED_FORM
+                if isinstance(v.get(k), (int, float) if kinds[k].startswith("value") else str)}
+    return sorted(((n, form(v)) for n, v in got.items() if isinstance(v, dict) and form(v)), key=lambda x: x[0].lower())
+
+
+def set_saved_threads(items):
+    import json
+    _s().set("str", "SavedThreads", json.dumps(dict(items), sort_keys=True))
+
+
 def set_thread_clearance(value):
     value = float(value)
     if not 0 <= value <= 2:

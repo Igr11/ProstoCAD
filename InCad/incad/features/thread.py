@@ -34,6 +34,7 @@ FIELDS = (
     Field("length_mode", "Length", "choice", (("full", "Full length"), ("distance", "Distance")), "full"),
     Field("length", "Distance", "value_length", default="10 mm", show_if=("length_mode", ("distance",))),
     Field("flip", "Flip direction", "bool", default=False),
+    Field("saved", "Saved thread", "combo", (("", "—"),), ""),  # the threads kept by name (incad.ui.thread_saved)
     Field("standard", "Standard", "combo", tuple(standards.STANDARDS), "iso"),
     Field("size", "Size", "combo", (), ""),
     Field("custom_profile", "Profile", "choice", standards.CUSTOM_PROFILES, "triangle",
@@ -52,6 +53,9 @@ FIELDS = (
 )
 PRESET = ("standard", "size", "custom_profile", "custom_pitch", "custom_angle", "custom_depth", "hand", "build",
           "chamfer", "chamfer_size", "clearance")  # what Save for the next part keeps (never the faces)
+SAVED_FORM = tuple(k for k in PRESET if k != "size")  # what a saved thread keeps: the size follows the face picked
+SAVE_AS, RENAME, DELETE = "do:save", "do:rename", "do:delete"  # the list's last lines
+WINDOW_ONLY = ("saved",)  # no value of the thread's: the list's
 
 
 def claims(feature):
@@ -89,6 +93,12 @@ def after_ok(doc, f, values):
         prefs.set_thread_preset({k: values.get(k) for k in PRESET if values.get(k) not in (None, "")})
         log.report("info", "Thread settings saved: the next thread starts with %s" % (
             values.get("size") or dict(standards.STANDARDS).get(values.get("standard"), "them")))
+
+
+def window_helper(session, start_build=None):
+    """The open window's list of saved threads (incad.ui.feature_session)."""
+    from incad.ui import thread_saved
+    return thread_saved.SavedThreads(session, start_build)
 
 
 def follow(before, values):
@@ -158,6 +168,21 @@ def _is_free(solid, edge, outward, radial, radius):
                         for p in e.discretize(8)])
     probe = centre + outward * (past + eps) + radial * (0.5 * radius)
     return not solid.isInside(probe, 1e-7, True)
+
+
+def is_hole(doc, values):
+    """The first face picked is a hole's wall, not a shaft's; an error when there is no such face."""
+    _obj, _sub, face = _face(doc, rehome(doc, values))
+    return _internal(face)
+
+
+def _internal(face):
+    surf = face.Surface
+    axis, centre = App.Vector(surf.Axis).normalize(), surf.Center
+    u0, u1, v0, v1 = face.ParameterRange
+    u, v = (u0 + u1) / 2.0, (v0 + v1) / 2.0
+    p = face.valueAt(u, v)
+    return face.normalAt(u, v).dot((p - centre) - axis * (p - centre).dot(axis)) < 0
 
 
 def _plane_of(doc, text):
@@ -330,6 +355,12 @@ def options(key, values):
     if key == "size":
         std = values.get("standard") or "iso"
         return [("", "Auto (from the face)")] + [(s, s) for s in standards.sizes(std)]
+    if key == "saved":
+        from incad.core import prefs
+        out = [("", "—")] + [("t:" + n, n) for n, _v in prefs.saved_threads()] + [(SAVE_AS, "Save as…")]
+        if str(values.get("saved") or "").startswith("t:"):
+            out += [(RENAME, "Rename…"), (DELETE, "Delete…")]
+        return out
     return None
 
 

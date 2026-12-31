@@ -46,7 +46,8 @@ _TIP = (("depth_type", ("distance", "to")), ("hole_type", ("simple", "clearance"
 WINDOWS = {
     "Thread": (
         (F("face", "Face", "pick"), F("start_face", "Start face", "pick"), F("offset", "Offset", "value", default=0.0)),
-        (F("standard", "Standard", "combo", STANDARDS, "iso"),
+        (F("saved", "Saved thread", "combo", (("", "—"),), ""),  # the threads kept by name (the user, 2026-12-30)
+         F("standard", "Standard", "combo", STANDARDS, "iso"),
          F("size", "Size", "combo", (("auto", "Auto (from face)"),), "auto",
            (("standard", tuple(k for k, _w in STANDARDS if k != "custom")),)),
          F("custom_profile", "Profile", "choice", (("triangle", "Triangle"), ("trapezoid", "Trapezoid"),
@@ -1026,6 +1027,8 @@ class FeatureWindow(QtWidgets.QFrame):
         for value, words in f.choices:
             b.addItem(words, value)
         b.setCurrentIndex(max(0, b.findData(f.default)))
+        if f.key == "saved":  # a thread's own name, however long
+            b.elide = True
         if f.key == "font":  # long font names shortened in the middle, whole on hover (the user)
             b.elide = True
             b.view().setTextElideMode(Qt.ElideMiddle)
@@ -1191,7 +1194,8 @@ class FeatureWindow(QtWidgets.QFrame):
         """A combo's choices replaced (Hole's sizes for its standard): the value kept while it is offered, else the
         first."""
         box = self.boxes[key]
-        self._widen([w for _v, w in options])
+        if not getattr(box, "elide", False):
+            self._widen([w for _v, w in options])
         now = self.values.get(key, box.currentData())  # a value put in before its choices came (Hole's size)
         box.blockSignals(True)
         box.clear()

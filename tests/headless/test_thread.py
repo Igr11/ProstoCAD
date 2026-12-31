@@ -952,6 +952,37 @@ class ThreadProfilesTest(unittest.TestCase):
             prefs.set_thread_preset({})
         self.assertEqual(thread.defaults(self.doc, self.body, None)["standard"], "iso")
 
+    def test_saved_threads(self):
+        """The user: custom threads kept by name, not looked up from nothing for the next part."""
+        from incad.core import prefs
+        form = dict(standard="custom", custom_profile="semicircle", custom_pitch=1.4, custom_angle=60.0,
+                    custom_depth=0.5, hand="left", build="grow", chamfer="start", chamfer_size=0.5, clearance=0.0)
+        try:
+            self.assertEqual([v for v, _w in thread.options("saved", {})], ["", thread.SAVE_AS])
+            prefs.set_saved_threads({"Lid": dict(form, size="M10", face="A:Face1"), "bolt": dict(form, build="cut")})
+            self.assertEqual(prefs.saved_threads(), [("bolt", dict(form, build="cut")), ("Lid", form)])
+            self.assertEqual([w for _v, w in thread.options("saved", {"saved": "t:Lid"})],
+                             ["—", "bolt", "Lid", "Save as…", "Rename…", "Delete…"])
+            self.assertEqual(thread.defaults(self.doc, self.body, None)["standard"], "iso", "a new thread starts as ever")
+        finally:
+            prefs.set_saved_threads({})
+
+    def test_a_shaft_and_a_hole_told_apart(self):
+        ring = self.body.newObject("PartDesign::AdditiveCylinder", "Ring")
+        ring.Radius, ring.Height = 20, 10
+        sk = self.body.newObject("Sketcher::SketchObject", "BoreSk")
+        sk.AttachmentSupport = [(util.xy_plane(self.body), "")]
+        sk.MapMode = "FlatFace"
+        sk.addGeometry(Part.Circle(App.Vector(0, 0, 0), App.Vector(0, 0, 1), 10))
+        bore = self.body.newObject("PartDesign::Pocket", "Bore")
+        bore.Profile = sk
+        bore.Type = "ThroughAll"
+        bore.Reversed = True
+        self.body.Tip = bore
+        self.doc.recompute()
+        self.assertTrue(thread.is_hole(self.doc, {"face": cyl_face(bore, 10.0)}))
+        self.assertFalse(thread.is_hole(self.doc, {"face": cyl_face(bore, 20.0)}))
+
     def test_din_names(self):
         names = dict(st.STANDARDS)
         self.assertEqual(names["iso"], "ISO metric (DIN 13)")

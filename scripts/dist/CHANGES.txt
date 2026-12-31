@@ -8,6 +8,7 @@ Newest build first. The build name is the name of the zip file.
 Unreleased
 ----
 - Wireframe looks as in ProstoCAD 0.20: the edges in front are light, those behind pale, round faces have their outline and no seam lines. Faces and front edges are picked as in Shaded.
+- Thread: Saved thread keeps your own threads by name (Save as…, Rename…, Delete…). Choose one in any part and its standard, profile, pitch, depth, hand, chamfer and print clearance are back. One saved as Grow onto becomes Cut into in a hole; Save for the next part does the same.
 - The buttons in the windows (Boolean's Apply to, Extrude's Operation and others) are as wide as their words again: FreeCAD's own style made them wide and the window with them.
 - Make Assembly opens the assembly with all of it in view, and Edit from an assembly opens the part itself in view, not the parts around it.
 - Open sketch: the status line says how many ways it can still move (it said Fully constrained at once, even for an empty sketch).
